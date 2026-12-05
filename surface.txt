@@ -9,6 +9,7 @@ call: $.state.get
 call: $.state.set
 call: $.ui.cancelNotify
 call: $.ui.close
+call: $.ui.invalidate
 call: $.ui.log
 call: $.ui.notify
 call: $.ui.open

@@ -25,7 +25,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
   const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
   let syncFault = false, failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined, activitySets = 0;
-  const readGates = new Map<string, Promise<void>>();
+  const readGates = new Map<string, Promise<void>>(), invalidations: string[] = [];
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}${ref.id === undefined ? "" : `#${ref.id}`}`;
   // The member this copy wrote last: its current conversation's rows, or the emptied one it just retired.
   let lastActivity: string | undefined;
@@ -52,7 +52,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
       },
     },
     ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden,
-      status: async () => { await readGates.get("ui.status"); }, notify: async () => ({ isSent: true }), cancelNotify: async () => ({ isSent: false }) },
+      status: async () => { await readGates.get("ui.status"); }, invalidate: (event: string) => { invalidations.push(event); }, notify: async () => ({ isSent: true }), cancelNotify: async () => ({ isSent: false }) },
     store: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }), prompt: new Proxy({}, { get: forbidden }),
   };
   async function dispatch(name: string, event: any, core: (e: any) => any = e => e): Promise<any> {
@@ -74,7 +74,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
   };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets, throwNextSetSync: () => { syncFault = true; }, holdRead: (key: string, gate: Promise<void> | undefined) => { if (gate) readGates.set(key, gate); else readGates.delete(key); } };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets, invalidations, throwNextSetSync: () => { syncFault = true; }, holdRead: (key: string, gate: Promise<void> | undefined) => { if (gate) readGates.set(key, gate); else readGates.delete(key); } };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -407,4 +407,16 @@ test("sends whose recipients are not shown never fold, with each other or with a
 test("a stored row whose tool is not a string is dropped", async () => {
   const { activityOf } = await import(activityModule);
   expect(activityOf({ errors: 0, rows: [{ id: "a", tool: ["hub_send"], state: "returned", startedAt: 1 }] }).rows).toEqual([]);
+});
+
+test("/clear redraws a drawn pane at once, though the retired member's empty write is stalled", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1700);
+  host.holdNextSet(new Promise<void>(() => {}));
+  await host.call("hub_review", 1701);
+  expect((await host.pane()).join("\n")).toContain("hub_send");
+  await host.dispatch("session.end", { reason: "clear" });
+  expect(host.invalidations).toEqual(["ui.render"]);
+  expect((await host.pane()).join("\n")).not.toContain("hub_send");
 });

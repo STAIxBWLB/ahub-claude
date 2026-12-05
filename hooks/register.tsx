@@ -361,6 +361,9 @@ export const register: Register = (on, options) => {
       activityLog = freshLog(copy, uiEpoch);
       retired.value = EMPTY; retired.retired = true;
       flushActivity($, retired).catch(() => { /* The pane no longer reads it. */ });
+      // A drawn pane is subscribed to the retired member, whose empty write may wait behind a stalled one: draw it
+      // again now, so it reads the fresh member.
+      try { $.ui.invalidate("ui.render"); } catch { /* The next redraw reads the fresh member. */ }
     }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {

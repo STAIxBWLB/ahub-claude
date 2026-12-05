@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Hub call rows: the stored row type declares `toUnlisted`; the README says that returned is Claude Code's result, not the hub's verdict, and that an interrupted call can show as error (#20).
 - A peer without `attached` reads as attached, as the CLI contract emits the field only as `false`; it read as unknown and added a gap before (#19).
 - The README now starts with what the companion does, how to install it, what it needs, how to use it, what it reads and keeps, troubleshooting, uninstall and known limitations; the design history, measurements and receipt ledgers moved unchanged to `docs/design.md`. The manifest gained `author`, `homepage`, `repository`, `keywords` and a description of what it does; added `RELEASE.md` (#4 R1). No behaviour change.
 - Optional hub call rows (`userConfig.activityRows`, default `off`): with `on`, the pane lists this session's own hub tool calls (main loop only) by tool name, task id, requested verdict and recipient ids, never content; consecutive equal finished calls fold with `+N`, running calls are never pushed out and take at most half of 12 rows, and an error count stands in the pane header until your next prompt. Cleared on `/clear` and session end; no timer, no extra read (#9).

@@ -336,6 +336,8 @@ export const register: Register = (on, options) => {
       } catch { row = undefined; /* Row faults cannot touch the call. */ }
     }
     let result: Awaited<ReturnType<typeof next>>;
+    // "interrupted" only when next(e) rejects: Claude Code 2.1.337 resolves an interrupted call as isError with no separate
+    // flag at tool.call (ToolCallResult), so such a call closes as "error"; only the drawn ToolUse row knows isInterrupted.
     try { result = await next(e); } catch (error) {
       if (row) { const id = row, now = Date.now(); changeActivity($, log, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
       throw error;

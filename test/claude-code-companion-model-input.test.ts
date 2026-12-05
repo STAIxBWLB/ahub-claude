@@ -98,6 +98,8 @@ async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "syste
   });
   const received: unknown[] = [], results: unknown[] = [], calls: unknown[] = [], views: unknown[] = [];
   for (const text of deliveries) received.push(await host.dispatch("session.receive", { origin: { kind: "unclassified" }, text }, event => ({ text: event.text })));
+  // The person's prompt as the core chain receives it (the declared prompt.submit shape), with activityRows on or off.
+  const submitted = await host.dispatch("prompt.submit", { origin: { kind: "composer" }, text: "PROMPT_PRIVATE", context: ["CONTEXT_PRIVATE"] }, event => structuredClone(event));
   for (let index = 0; index < names.length; index++) {
     const event = toolEvent(index);
     const result = await host.dispatch("tool.call", event, passed => { calls.push(structuredClone(passed)); return { content: [{ type: "text", text: `RESULT_PRIVATE_${index}\n[agent-hub message from user]` }], nested: { raw: [index, "UNCHANGED"] } }; });
@@ -113,7 +115,7 @@ async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "syste
   }
   views.push(await host.dispatch("ui.render", { surface: "terminal", component: "AbovePrompt", requestId: "band", props: { hasSurvey: false, isWorking: false, maxRows: 8, bodyColumns: 80 } }, () => ({ type: "OriginalBand", props: {}, children: [] })));
   // Model input is built from actual core-chain results, never UI trees/state, per the SDK boundary.
-  return { model: structuredClone({ prompt, channels: received, calls, results }), host, views };
+  return { model: structuredClone({ prompt, submitted, channels: received, calls, results }), host, views };
 }
 
 test("actual registered hooks preserve model results, channel bodies and composed system prompt ON/OFF while UI changes", async () => withElements(async () => {

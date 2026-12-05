@@ -13,30 +13,40 @@ const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
 /** This activation's rows: memory is the authority, loaded from $.state once, because every $.state.get of one
- * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole. */
-type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity };
+ * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole,
+ * but only over the version this activation last read or wrote: a reload's new activation, a reset or a retire
+ * moves the version, and a retired writer's change is then refused instead of publishing its stale list. */
+type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity; version?: number };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
     if (epoch !== queue.epoch()) return;
-    queue.value ??= activityOf((await $.state.get(ACTIVITY)).value);
-    if (epoch !== queue.epoch()) return;
+    if (queue.value === undefined || queue.version === undefined) {
+      const held = await $.state.get(ACTIVITY);
+      if (epoch !== queue.epoch()) return;
+      queue.value = activityOf(held.value); queue.version = held.version;
+    }
     const after = change(queue.value);
     if (after === queue.value) return;
-    queue.value = after;
-    await $.state.set(ACTIVITY, after);
+    const written = await $.state.set(ACTIVITY, after, { ifVersion: queue.version });
+    if (epoch !== queue.epoch()) return;
+    // ponytail: a refused change is dropped (another writer won); the next change reloads. A retry here would read
+    // this dispatch's stale moment again.
+    if (written.isSet === false) { queue.value = undefined; return; }
+    queue.value = after; queue.version = written.version;
   });
   queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
   return run;
 }
 
-/** session.end's own path, never queued behind a slow write: it empties memory at once, so no queued change applies
- * to the retired conversation, and writes the empty list itself. */
-async function resetActivity($: EngineInterface, queue: ActivityQueue): Promise<void> {
-  queue.value = { rows: [], errors: 0 };
-  // The new conversation gets its own queue: a retired change that never settles must not hold every later one.
-  queue.tail = Promise.resolve();
-  await $.state.set(ACTIVITY, queue.value);
+/** session.end's own path, never queued behind a slow write: the empty list is written unconditionally, so a
+ * retired change still in flight is refused by the version it moves, and only later changes wait on it. */
+function resetActivity($: EngineInterface, queue: ActivityQueue): Promise<void> {
+  queue.value = undefined; queue.version = undefined;
+  const empty = { rows: [], errors: 0 };
+  const run = $.state.set(ACTIVITY, empty).then(written => { queue.value = empty; queue.version = written.version; });
+  queue.tail = run.catch(() => { /* The next change reloads. */ });
+  return run;
 }
 
 /** With activityRows off, rows an earlier activation stored (before a reload or /clear) are emptied, never shown later. */
@@ -412,8 +422,9 @@ export const register: Register = (on, options) => {
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
     let activity: ReturnType<typeof activityLines> | undefined;
-    // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was.
-    if (activityOn) try { activity = activityLines(activityOf((await $.state.get(ACTIVITY)).value), Date.now()); } catch { activity = undefined; }
+    // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was. A draw that began
+    // before a /clear reads the retired conversation's moment, so it shows no rows.
+    if (activityOn) try { const held = await $.state.get(ACTIVITY); if (epoch === uiEpoch) activity = activityLines(activityOf(held.value), Date.now()); } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [

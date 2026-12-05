@@ -9,7 +9,7 @@ const ROOT = join(import.meta.dir, "..");
 // inside a comment, or a `test(...)` written inside a string, is not a declaration.
 // Limit: this proves the declaration exists in the file, not that bun runs it (one moved into an uncalled helper still counts).
 const declares = (source: string, title: string) => lex(source).some((token, i, tokens) =>
-  (token.text === "test" || token.text === "measure") && tokens[i + 1]?.text === "(" && tokens[i + 2]?.string === title && tokens[i - 1]?.text !== ".");
+  (token.text === "test" || token.text === "measure") && tokens[i + 1]?.text === "(" && tokens[i + 2]?.string === title && tokens[i + 3]?.text === "," && tokens[i - 1]?.text !== ".");
 export function checks(markdown: string): { section: string; file: string; title: string }[] {
   const out: { section: string; file: string; title: string }[] = [];
   let section = "", inChecks = false;
@@ -53,4 +53,6 @@ test("a renamed or removed test is caught", () => {
   expect(missing([first], trailing)).toEqual([`${first.file}: ${first.title}`]);
   const inString = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `const example = 'test(${JSON.stringify(first.title)}, () => {})';` : line).join("\n");
   expect(missing([first], inString)).toEqual([`${first.file}: ${first.title}`]);
+  const extended = (file: string) => read(file)?.replace(JSON.stringify(first.title), `${JSON.stringify(first.title)} + " (more)"`);
+  expect(missing([first], extended)).toEqual([`${first.file}: ${first.title}`]);
 });

@@ -120,7 +120,8 @@ export function forbidden(sources: Map<string, string>): string[] {
       if (token.text === "$" && t(2) === "state" && t(5) === "(" && !(refs.has(t(6)) && [",", ")"].includes(t(7))))
         return [report(token.line, "state call without a listed reference")];
       if (!refs.has(token.text) || t(-1) === ".") return [];
-      const declared = t(-1) === "const" && t(1) === "=", argument = t(-1) === "(" && t(-4) === "state" && t(-6) === "$" && [",", ")"].includes(t(1));
+      // Declared only as the canonical object itself: a second const of the same name (a shadow) is not a declaration.
+      const declared = t(-1) === "const" && t(1) === "=" && t(2) === "{" && t(3) === "plugin" && tokens[i + 5]?.string === "agent-hub-companion", argument = t(-1) === "(" && t(-4) === "state" && t(-6) === "$" && [",", ")"].includes(t(1));
       return declared || argument ? [] : [report(token.line, "state reference used elsewhere")];
     });
     // The controller's ports are reached only as a direct call this.ports.<name>(...), so a read cannot be made through
@@ -205,7 +206,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['import { spawn } from "node:child_process";', "import outside hooks/"], ['const cp = await import("node:child_process");', "import outside hooks/"],
     ['import { later } from "../scripts/timer.ts";', "import outside hooks/"], ['import { later } from "./sub/../../timer.ts";', "import outside hooks/"],
     ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "unterminated string"],
-    ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"]] as const) {
+    ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"],
+    ['function f() { const READING = { plugin: "other", key: "x" }; return $.state.get(READING); }', "state reference used elsewhere"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

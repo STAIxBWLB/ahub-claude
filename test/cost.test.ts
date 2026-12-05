@@ -11,8 +11,9 @@ const binding = { root, projectId: "p_cost" };
 function boundedStatus(): string {
   const peers = Object.fromEntries(Array.from({ length: LIMITS.maxRows }, (_, i) => [`peer${i}`, { state: ["idle", "busy", "paused", "offline"][i % 4], queued: i % 7, attached: i % 3 > 0, needsReview: i % 5 === 0 ? 1 : 0, paused: i % 4 === 2 ? "budget: x" : undefined, context: { used: (i % 100) / 100, freshness: "fresh" } }]));
   const base = { cwd: root, projectId: binding.projectId, version: "0.52.0", peers, tasks: { in_review: 3, in_progress: 5 }, needs: { first: { kind: "approval", level: "act", until: Date.now() + 60000, peer: "peer0" } } };
-  const size = new TextEncoder().encode(JSON.stringify(base)).length;
-  return JSON.stringify({ ...base, padding: "x".repeat(LIMITS.maxOutputBytes - size - 20) });
+  // Pad to exactly the byte limit: measure with an empty padding field, then fill the remainder with ASCII.
+  const size = new TextEncoder().encode(JSON.stringify({ ...base, padding: "" })).length;
+  return JSON.stringify({ ...base, padding: "x".repeat(LIMITS.maxOutputBytes - size) });
 }
 function measure(title: string, budgetMs: number, iterations: number, body: () => unknown | Promise<unknown>, setup?: () => Promise<void>) {
   test(title, async () => {

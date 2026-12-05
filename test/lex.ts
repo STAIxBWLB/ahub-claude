@@ -7,7 +7,9 @@ export type Token = { text: string; line: number; string?: string };
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
 
-export function lex(source: string): Token[] {
+export function lex(input: string): Token[] {
+  // Every line terminator TypeScript knows (CRLF, CR, LS, PS) becomes LF, so comments and line numbers end where TS ends them.
+  const source = input.replace(/\r\n?|[\u2028\u2029]/g, "\n");
   const out: Token[] = [], stack: ("brace" | "template")[] = [], parens: boolean[] = [];
   const CONTROL = new Set(["if", "while", "for", "with"]);
   let i = 0, line = 1;
@@ -38,8 +40,8 @@ export function lex(source: string): Token[] {
       const prev = out.at(-1)?.text;
       // After a postfix ++ or -- a slash divides.
       // A "!" right after an operand is TypeScript's non-null assertion (x! / y), so the slash divides.
-      const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\w$)\]]/.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
-      const regex = !asserted && (prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"+-]/.test(prev) || prev === "+" || prev === "-");
+      const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
+      const regex = !asserted && (prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\p{ID_Continue}$)\]}`"+-]/u.test(prev) || prev === "+" || prev === "-");
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }
@@ -47,7 +49,7 @@ export function lex(source: string): Token[] {
         push("/R/", line); i = j; continue;
       }
     }
-    const word = /^[\w$]+/.exec(source.slice(i, i + 200));
+    const word = /^[\p{ID_Continue}$\u200c\u200d]+/u.exec(source.slice(i, i + 200));
     if (word) { push(word[0], line); i += word[0].length; continue; }
     const punct = PUNCT.find(p => source.startsWith(p, i)) ?? c;
     if (punct === "?." && !/\d/.test(source[i + 2] ?? "")) {

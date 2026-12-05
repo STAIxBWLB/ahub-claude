@@ -65,7 +65,7 @@ export function forbidden(sources: Map<string, string>): string[] {
   const refs = new Set([...sources.values()].flatMap(source => lex(source).flatMap((token, i, tokens) => tokens[i + 1]?.text === "=" && tokens[i + 2]?.text === "{"
     && tokens[i + 3]?.text === "plugin" && tokens[i + 4]?.text === ":" && tokens[i + 5]?.string === "agent-hub-companion" ? [token.text] : [])));
   return [...sources].flatMap(([name, source]) => {
-    const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split("\n");
+    const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split(/\r\n?|\n|[\u2028\u2029]/);
     const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
     // A state reference is never spread into another object: { ...READING, key: "x" } would make a key the ledger cannot see.
     // $ has two canonical uses and no other: a direct call $.<ns>.<member>(...), or a parameter, of a hook (`async ($, ...`)
@@ -150,10 +150,13 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"],
     ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("],
     ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
-    ['on("tool.call", handler);', "hook registration not canonical"]] as const) {
+    ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
+  // A comment ended by a bare CR does not hide the next line.
+  const cr = new Map(base).set("status.ts", `${base.get("status.ts")}\n// note\rsetTimeout(() => {}, 1);`);
+  expect(forbidden(cr).some(line => line.includes(": setTimeout: "))).toBe(true);
   // A form named only inside a string or a comment is not a use.
   for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", "if (ok) /setTimeout(x)/.test(s);"]) {
     expect(forbidden(added(extra)), extra).toEqual([]);

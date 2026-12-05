@@ -65,7 +65,7 @@ What the companion promises, what each promise does not say, and the tests that 
   - `test/cost.test.ts`: cost: pane rows for 256 peers stay within 5 ms
   - `test/cost.test.ts`: cost: attention lines for 256 peers stay within 5 ms
   - `test/cost.test.ts`: cost: non-hub tool calls average within 1 ms over the first 200 on a freshly registered hook
-  - `test/cost.test.ts`: cost: one non-hub tool call after 300 earlier calls stays within 1 ms
+  - `test/cost.test.ts`: cost: non-hub tool calls average within 1 ms over the 200 after 300 earlier calls
 - **Figures** (2026-12-05, Apple M5 Max, Bun 1.4.4, worst of three runs after a warm-up; budgets in brackets):
   - parse and project a 262144-byte, 256-peer status: 0.14 ms (20 ms)
   - pane rows for 256 peers: 0.05 ms (5 ms)

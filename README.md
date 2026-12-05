@@ -31,7 +31,7 @@ git clone https://github.com/STAIxBWLB/ahub-claude
 claude --plugin-dir ./ahub-claude
 ```
 
-The plugin is active as soon as it is installed; it has no build step and no dependencies. It is separate from agent-hub's own channel plugin, which you do not need for the companion and which keeps working without it.
+Installed from the session's prompt, the plugin is active at once. Installed from a shell while Claude Code is open, it is active in a new session (or after reloading plugins in the open one). It has no build step and no dependencies. It is separate from agent-hub's own channel plugin, which you do not need for the companion and which keeps working without it.
 
 # Requirements
 
@@ -64,7 +64,7 @@ Set these in the plugin configuration menu (`/plugin`), or with `--config key=va
 - `ahubPath` (empty or an absolute path): the hub executable to run instead of `ahub` from `PATH`, for example when the desktop app's sessions have a different `PATH`.
 - `activityRows` (`off` | `on`): list this session's own hub tool calls in the pane (below).
 
-`/hub doctor` shows which settings are on. A changed setting applies from the next event.
+`/hub doctor` shows `statusLine`, `notify` and `ahubPath`; `activityRows` is shown in the plugin menu. A changed setting applies from the next event.
 
 ## Hub call rows
 
@@ -80,7 +80,7 @@ Never a message body, title, note, path or tool output. Subagent calls add no ro
 
 - **Reads:** one `ahub --project <root> status --json` per refresh, in the project's folder, with a 5-second timeout and a 256 KiB output limit. Nothing else: no task board, no project inventory, no message bodies.
 - **Effects:** only your own commands (typed `/hub ...` or a pane key) open the pane or start a read; the same command from the model or another plugin returns text only. The companion never changes the hub, approves, sends, settles or starts anything, and never changes what the model reads (tool results, queued messages and the system prompt stay as they were).
-- **Kept:** in this session's state only: the last checked projection of the reading (versions, peer states and counts, task counts), the compact rows' ids, the keys of sent notifications and, with `activityRows` on, the hub call rows. No raw output, path, message, title or credential is kept; nothing is written to files, logs or storage that outlives the session.
+- **Kept:** in this session's state only: the last checked projection of the reading (versions, peer states and counts, task counts), the compact rows' ids, the keys of sent notifications and, with `activityRows` on, the hub call rows. No raw output, path, message, title or credential is kept, and nothing is written to files or storage that outlives the session. The one log write is the pane's `h` key: it shows the fixed help text through Claude Code's log, so those help lines also reach its debug log; no reading, project path or hub data is logged.
 - **Project binding:** each reading must come from this session's project folder and the hub first seen in the session; a different one is refused and shown.
 
 # Troubleshooting
@@ -94,7 +94,10 @@ The pane's second line is a fixed sentence for its state; the line after it is t
 | This hub is older than agent-hub 0.37.0 ... | Upgrade with `bun add -g @staix/agent-hub@latest`; the running hub keeps its old version until you stop it and start it again with `ahub up`; then `/hub refresh`. |
 | The ahubPath setting points to no executable. / must be an absolute path | Correct `ahubPath` in the plugin configuration, or clear it to use `PATH`. |
 | The hub identity does not match the session project binding. | Start a new Claude Code session in the project's folder. |
-| Hub reading is older than 60 seconds. / Hub status is unknown. / The ahub read timed out. / failed. / output ... was discarded. | `/hub refresh`. If it repeats, run `/hub doctor`. |
+| Hub reading is older than 60 seconds. | `/hub refresh`. |
+| Hub status is unknown. / The ahub read timed out. / The ahub read failed. | `/hub refresh`. If it repeats, run `/hub doctor`. |
+| The ahub output exceeded the byte limit and was discarded. | `/hub refresh`. If it repeats, the hub reports more than 256 KiB (for example very many peers); check `ahub status` in a terminal. |
+| The ahub output was not recognized and was discarded. | `/hub refresh`. If it repeats, the hub's output does not match the companion's contract: check the hub version with `/hub doctor` and upgrade agent-hub. |
 | Some public fields are unavailable; unknown values are not zero. | Nothing to fix: the hub does not report every field. An unknown value is shown as unknown, never as 0. |
 
 If `/hub` says the pane is not shown, the reason it gives names the fix: widen the terminal, close another pane, or use a terminal or desktop session that shows panes. `/hub doctor` repeats it.

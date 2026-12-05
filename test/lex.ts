@@ -27,7 +27,8 @@ export function lex(source: string): Token[] {
     if (c === '"' || c === "'") {
       let j = i + 1, value = "";
       while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { value += source[j + 1]; j += 2; continue; } value += source[j]; j++; }
-      push(JSON.stringify(value), line, value); i = j + 1; continue;
+      // Spaces inside a string are escaped, so the space-joined text has no token boundary inside a string.
+      push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); i = j + 1; continue;
     }
     if (c === "`") { i++; template(); continue; }
     if (c === "{") { stack.push("brace"); push("{", line); i++; continue; }

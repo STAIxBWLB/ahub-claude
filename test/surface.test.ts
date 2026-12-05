@@ -13,7 +13,9 @@ export function hookSources(dir = join(ROOT, "hooks")): Map<string, string> {
 }
 // `$` as a whole token; tokens are joined by single spaces.
 const $ = String.raw`(?<![^ ])\$`;
-const STATE = String.raw`\{ (?:plugin : "agent-hub-companion" , key : "([^"]+)"|key : "([^"]+)" , plugin : "agent-hub-companion") \}`;
+// The one spelling each form is recognised in. Any other spelling of a hook registration or a state reference is refused
+// by forbidden() as not canonical, so a variant the scan would not list cannot pass.
+const STATE = String.raw`\{ plugin : "agent-hub-companion" , key : "([^"]+)" \}`;
 
 /** Every ledger entry with the file:line it was first found at. A repeated launch is counted, so a second one is a new entry. */
 export function surfaceSites(sources: Map<string, string>): Map<string, string> {
@@ -24,7 +26,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     for (const m of text.matchAll(/(?<![^ ])on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) add(`hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, m.index);
     for (const m of text.matchAll(new RegExp(String.raw`${$} \. (\w+) \. (\w+)`, "g"))) add(`call: $.${m[1]}.${m[2]}`, m.index);
-    for (const m of text.matchAll(new RegExp(STATE, "g"))) add(`state: ${m[1] ?? m[2]}`, m.index);
+    for (const m of text.matchAll(new RegExp(STATE, "g"))) add(`state: ${JSON.parse(m[1] === undefined ? '""' : `"${m[1]}"`)}`, m.index);
     // Each process launch site is its own entry, an identical second one counted, so a second launch fails though the call is listed.
     for (const m of text.matchAll(new RegExp(String.raw`${$} \. process \. run \( (\[ [^\]]* \]|[^,)]+?) [,)]`, "g"))) {
       const launch = `launch: ${pretty(m[1]!)}`, seen = (launches.get(launch) ?? 0) + 1;
@@ -44,13 +46,18 @@ export function forbidden(sources: Map<string, string>): string[] {
   const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval \(`, "setInterval"], [String.raw`(?<![^ ])setTimeout \(`, "setTimeout"],
     [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch \(`, "fetch("],
     [String.raw`${$} \[`, "computed $[...]"], [String.raw`${$} \. \w+ \[`, "computed $.<namespace>[...]"],
-    [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"]];
+    [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"],
+    [String.raw`(?<![^ ])(?<!\. )on \( (?!"[\w.]+" [,)])`, "hook name not a plain string"],
+  ];
   return [...sources].flatMap(([name, source]) => {
     const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split("\n");
-    return rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => {
-      const line = tokenAt(tokens, starts, m.index).line;
-      return `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
-    }));
+    const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
+    // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
+    const canonical = ["{", "plugin", ":", null, ",", "key", ":", "*", "}"];
+    const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
+      && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
+      ? [report(token.line, "state reference not canonical")] : []);
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -75,7 +82,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
   for (const [extra, expected] of [
     ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ['on ("prompt.compose", handler);', "hook: prompt.compose"],
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
-    ['$.state.set({plugin: "agent-hub-companion", key: "extra-key"}, {});', "state: extra-key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
+    ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
     ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
@@ -84,12 +91,15 @@ test("the scan catches an added hook, call, state key, timer, store and env read
   }
   for (const [extra, expected] of [["setTimeout(f, 1);", "setTimeout"], ["$.store.get(x);", "$.store"], ["$.env.get(x);", "$.env"], ["fetch(u);", "fetch("], ['$["ui"];', "computed $[...]"],
     ['$.ui["toast"]("x");', "computed $.<namespace>[...]"], ["const { toast } = $.ui;", "destructured $"], ['$\n  ["ui"];', "computed $[...]"], ['$.ui\n  ["toast"];', "computed $.<namespace>[...]"],
-    ["$\n  .env.get(x);", "$.env"], ['$?.["env"].get(x);', "computed $[...]"], ["$?.env.get(x);", "$.env"], ["/* a\nb */ $.env.get(x);", "$.env"]] as const) {
+    ["$\n  .env.get(x);", "$.env"], ['$?.["env"].get(x);', "computed $[...]"], ["$?.env.get(x);", "$.env"], ["/* a\nb */ $.env.get(x);", "$.env"],
+    ["on(`prompt.compose`, h);", "hook name not a plain string"], ["on(EVENT, h);", "hook name not a plain string"],
+    ['const K = { plugin: "agent-hub-companion", key: "extra", };', "state reference not canonical"],
+    ['const K = { key: "extra", plugin: "agent-hub-companion" };', "state reference not canonical"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
   // A form named only inside a string or a comment is not a use.
-  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', "// $.store.get(x)", "const r = /$.env/;"]) {
+  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);"]) {
     expect(forbidden(added(extra)), extra).toEqual([]);
     expect(derivedSurface(added(extra)).filter(line => !listed.includes(line)), extra).toEqual([]);
   }

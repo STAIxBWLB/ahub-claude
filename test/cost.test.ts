@@ -52,5 +52,5 @@ async function toolHook() {
   return () => tool!({}, { tool: "Read", tool_use_id: "toolu_cost" }, async () => result);
 }
 let fresh: () => Promise<unknown> = async () => {}, used: () => Promise<unknown> = async () => {};
-measure("cost: one non-hub tool call through a freshly registered hook stays within 1 ms", 1, 200, () => fresh(), async () => { fresh = await toolHook(); });
+measure("cost: non-hub tool calls average within 1 ms over the first 200 on a freshly registered hook", 1, 200, () => fresh(), async () => { fresh = await toolHook(); });
 measure("cost: one non-hub tool call after 300 earlier calls stays within 1 ms", 1, 200, () => used(), async () => { used = await toolHook(); for (let i = 0; i < 300; i++) await used(); });

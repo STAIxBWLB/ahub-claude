@@ -321,6 +321,12 @@ describe("#8 per-peer context occupancy", () => {
       expect(peerLine(reading)).not.toContain("ctx");
     }
   });
+  test("a fresh context reading is not drawn once the reading has aged to stale or unknown (AC2)", () => {
+    const reading = projectReading(withContext({ used: 0.91, freshness: "fresh" }), binding, 100);
+    const peer = (now: number) => lines(reading, now).find(line => line.startsWith("claude:"))!;
+    expect(peer(100)).toContain("ctx 91% !!");
+    expect(peer(100 + 60001)).not.toContain("ctx"); expect(peer(50)).not.toContain("ctx");
+  });
   test("one status read per refresh, as before (AC3)", async () => {
     const h = harness([response(withContext({ used: 0.91, freshness: "fresh" }))]); await h.controller.refresh();
     expect(h.cli.calls).toHaveLength(1); expect(h.published[0]!.peers![0]!.contextUsed).toBe(91);

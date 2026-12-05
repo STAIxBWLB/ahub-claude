@@ -59,6 +59,9 @@ test("every status field the reader touches is a listed path, and the closed set
   // The scans above read dot access only, so a bracket read of ahub output (`raw["x"]`, `peer?.["x"]`, `context[key]`) is refused outright.
   const bracket = /\b(?:raw|peer|context|first|needs)\??\.?\s*\[[^\]]*\]/.exec(status)?.[0];
   expect(bracket, `hooks/status.ts reads ahub output with bracket access (${bracket}); use a dot path the contract lists (contract.status)`).toBeUndefined();
+  // Destructuring escapes the dot scan the same way (`const { measuredAt } = context`).
+  const destructured = /\{[^{}]*\}\s*=\s*(?:raw|peer|context|first|needs)\b/.exec(status)?.[0];
+  expect(destructured, `hooks/status.ts destructures ahub output (${destructured}); use a dot path the contract lists (contract.status)`).toBeUndefined();
   // closed sets: peer states and task states in the reader are the contract's lists
   const quoted = (source: string) => [...source.matchAll(/"([a-z_]+)"/g)].map(m => m[1]!);
   const peerStates = /\[("idle"[^\]]*)\]\.includes\(String\(peer\.state\)\)/.exec(status)?.[1];

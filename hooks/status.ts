@@ -88,8 +88,10 @@ export const consoleCommand = (root: string): string => `ahub --project '${root.
 export const contextText = (used: number, mark?: "!" | "!!"): string => `ctx ${used}%${mark ? ` ${mark}` : ""}`;
 export function lines(reading: Reading, now: number): string[] {
   const view = aged(reading, now);
+  // Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
+  const fresh = ["running", "partial"].includes(view.state);
   return [`agent-hub: ${view.state}`, SENTENCES[view.state], ...(view.version ? [`Version: ${view.version}`] : []),
-    ...(view.peers ?? []).map(p => `${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}`),
+    ...(view.peers ?? []).map(p => `${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}`),
     ...(view.tasks ?? []).map(t => `${t.state}: ${t.count}`),
     ...(view.missing?.length ? [`Unavailable: ${[...new Set(view.missing)].join(", ")}`] : [])];
 }

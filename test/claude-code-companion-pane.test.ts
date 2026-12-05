@@ -61,6 +61,9 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(projectReading(raw({}, { version: "0.36.9" }), binding, 1).state).toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.37.0" }), binding, 1).state).not.toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.38.0-rc.1" }), binding, 1).state).not.toBe("unavailable_version");
+    expect(projectReading(raw({}, { version: "0.37.0-rc.1" }), binding, 1).state).toBe("unavailable_version");
+    expect(projectReading(raw({}, { version: "0.37.0+build.5" }), binding, 1).state).not.toBe("unavailable_version");
+    expect(doctorLines({ state: "partial", peers: [] }, {}).find(line => line.startsWith("Hub version"))).toContain("Fix: In a terminal:");
   });
 });
 
@@ -152,6 +155,13 @@ describe("R3 /hub doctor and /hub help", () => {
     const text = await Promise.race([doctor, new Promise<string>(resolve => setTimeout(() => resolve("waited for the queued read"), 200))]);
     expect(text).toContain("Hub: running."); expect(calls).toHaveLength(2);
   });
+  test("a clear while doctor awaits host facts does not report the retired reading", async () => {
+    let controller!: CompanionController;
+    controller = new CompanionController({ realRoot: async () => root, now: () => 10000, publish: () => {}, toggle: () => {},
+      run: async () => ok(raw({})), hostFacts: async () => { controller.clearSession(); return {}; } });
+    await controller.refresh();
+    expect(await controller.command("doctor", "composer", root)).not.toContain("Hub: running.");
+  });
   test("a stale reading drops the budget pause label with Needs you", () => {
     const reading = projectReading(raw({ budget: peer("paused", { paused: "budget: x" }) }), binding, 1000);
     expect(lines(reading, 1000).find(line => line.includes("budget:"))).toContain("budget pause");
@@ -218,6 +228,13 @@ describe("R2 pane keys on the registered module", () => {
     };
     return { invoke, buttons, logged, runs: () => runs, restore };
   }
+  test("a rejected open is answered with its cause and fix, not a failed command", async () => {
+    const m = await mounted({ open: async () => { throw new Error("id held by another plugin"); } });
+    try {
+      const text = (await m.invoke("command.run", { args: "", origin: { kind: "composer" } })).text;
+      expect(text).toContain("the host refused to open it"); expect(text).toContain("Fix: disable the other plugin or hook");
+    } finally { m.restore(); }
+  });
   test("doctor reports the pane's placement as the host has it now, not the open's earlier answer", async () => {
     let panes: unknown[] = [], opens = 0;
     const m = await mounted({ panes: async () => panes, open: async () => { opens++; return { isPlaced: false, reason: "terminal narrower than 144 columns" }; } });

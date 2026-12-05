@@ -2,11 +2,11 @@
 export const LIMITS = { timeoutMs: 5000, maxOutputBytes: 262144, maxRows: 256, maxText: 240 } as const;
 /** The contract's `since` (contract/companion-cli-v1.json). An older hub reads as unavailable_version. */
 export const MIN_AHUB = "0.37.0";
-/** Dotted numeric comparison of the release part only; a pre-release counts as its release. */
+/** Dotted numeric comparison; at an equal release a pre-release (0.37.0-rc.1) is older than the release (semver). Build metadata is ignored. */
 export const older = (version: string, than: string): boolean => {
-  const a = version.split(/[-+]/)[0]!.split(".").map(Number), b = than.split(".").map(Number);
+  const a = version.split("+")[0]!.split("-")[0]!.split(".").map(Number), b = than.split(".").map(Number);
   for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! < b[i]!;
-  return false;
+  return /^[^+]*-/.test(version) && !than.includes("-");
 };
 export type Binding = { root: string; projectId: string };
 export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";

@@ -54,7 +54,11 @@ export class CompanionController {
       }
     }
     else if (argument === "" || argument === "refresh") await this.refresh();
-    if (argument === "doctor") return doctorLines(this.lastGeneration === this.generation ? this.last : { state: "unknown" }, await this.ports.hostFacts?.() ?? {}).join("\n");
+    if (argument === "doctor") {
+      // Host facts first: a clear or exit while they are pending must not leave the retired reading selected.
+      const facts = await this.ports.hostFacts?.() ?? {};
+      return doctorLines(this.lastGeneration === this.generation ? this.last : { state: "unknown" }, facts).join("\n");
+    }
     return note ? `${answer} The pane is not shown yet: ${note}. Fix: ${paneFix(note)}` : answer;
   }
   event(kind: "session.start" | "turn.end" | "tool.done", toolName?: string): Promise<void> {

@@ -22,6 +22,7 @@ const version = /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/;
 /** The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface). */
 export const paneFix = (note: string): string => /^no-surface/.test(note) ? "attach a terminal or desktop session that shows panes, then /hub."
   : /column/i.test(note) ? "widen the terminal to the width the reason names, or close another pane, then /hub."
+  : /refused to open/.test(note) ? "disable the other plugin or hook that holds or refuses the pane id agent-hub (/plugin), then /hub."
   : "run /hub to open it again; if it stays hidden, widen the terminal or use a terminal or desktop session that shows panes.";
 /** One line per check, each failing one with its fix. */
 export function doctorLines(r: Reading, facts: HostFacts): string[] {
@@ -30,7 +31,8 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
   if (r.state === "offline") out.push(`Hub: not running for this project. Fix: ${FIXES.offline}`);
   else if (reached(r)) out.push("Hub: running.");
   else if (r.state !== "missing_cli" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);
-  out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).${r.state === "unavailable_version" ? ` Fix: ${FIXES.unavailable_version}` : ""}`
+  // A hub that answers without a version cannot be shown to meet the contract's minimum: the same fix as an old one.
+  out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).${r.state === "unavailable_version" || reached(r) ? ` Fix: ${FIXES.unavailable_version}` : ""}`
     : older(r.version, MIN_AHUB) ? `Hub version: ${r.version}, older than ${MIN_AHUB}. Fix: ${FIXES.unavailable_version}`
     : `Hub version: ${r.version} (contract companion-cli-v1, ${MIN_AHUB} or later).`);
   out.push(r.state === "binding" ? `Project binding: refused; the hub's folder or project id is not this session's. Fix: ${FIXES.binding}`

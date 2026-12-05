@@ -42,7 +42,10 @@ function createController($: EngineInterface, selected: { root: string; placemen
       // A pane waiting undrawn (isPlaced false) is retried, not closed: the person's open is what seats it.
       const pane = (await $.ui.panes()).find(row => row.id === PANE);
       if (pane && pane.isPlaced !== false) { await $.ui.close({ id: PANE }); selected.placement = undefined; return; }
-      const opened: { isPlaced?: boolean; reason?: string } | void = await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" });
+      // The host rejects an open when another plugin holds the id or a hook refuses it: report that instead of failing the command.
+      let opened: { isPlaced?: boolean; reason?: string } | void;
+      try { opened = await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" }); }
+      catch { selected.placement = "the host refused to open it (another plugin may hold the pane id agent-hub, or a hook refused the open)"; return selected.placement; }
       // An older host resolves nothing; only an explicit refusal is reported.
       selected.placement = opened && opened.isPlaced === false ? note(opened.reason) ?? "the surface did not place it" : undefined;
       return selected.placement;

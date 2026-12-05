@@ -62,6 +62,8 @@ export function forbidden(sources: Map<string, string>): string[] {
     [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask)(?![^ ])`, "timer"],
     // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
     [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
+    // Node's process global (process.env, process.exit): only the host's $.process, after a dot, is allowed.
+    [String.raw`(?<![^ ])(?<!\. )process(?![^ ])`, "global or dynamic access"],
     [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch(?![^ ])`, "fetch("],
     [String.raw`${$} \[`, "computed $[...]"], [String.raw`${$} \. \w+ \[`, "computed $.<namespace>[...]"],
     [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"],
@@ -84,7 +86,8 @@ export function forbidden(sources: Map<string, string>): string[] {
     // API arrives through a module the ledger does not read.
     const imports = tokens.flatMap((token, i) => (token.text === "import" || token.text === "from" || token.text === "require")
       && tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]?.string !== undefined
-      && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$))/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
+      // ... and names a .ts or .tsx file explicitly, so every imported module is one this scan reads.
+      && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$)).*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
       && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
       ? [report(token.line, "import outside hooks/")] : []);
     const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")] : []);
@@ -201,7 +204,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const K = { plugin: 'agent-hub-companion', key: 'a\"b' };", "state reference not canonical"],
     ['import { spawn } from "node:child_process";', "import outside hooks/"], ['const cp = await import("node:child_process");', "import outside hooks/"],
     ['import { later } from "../scripts/timer.ts";', "import outside hooks/"], ['import { later } from "./sub/../../timer.ts";', "import outside hooks/"],
-    ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "unterminated string"]] as const) {
+    ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "unterminated string"],
+    ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

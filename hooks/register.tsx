@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { attentionFacts, attentionLines } from "./attention.ts";
-import { activityLines, activityOf, closeRow, openRow, type Activity } from "./activity.ts";
+import { activityLines, activityOf, closeRow, EMPTY, openRow, type Activity } from "./activity.ts";
 import { compactHubToolRow, compactId, compactIds, hubToolMeta, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
@@ -39,20 +39,27 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
   return run;
 }
 
-/** session.end's own path, never queued behind a slow write: the empty list is written unconditionally, so a
- * retired change still in flight is refused by the version it moves, and only later changes wait on it. */
-function resetActivity($: EngineInterface, queue: ActivityQueue): Promise<void> {
+/** This copy takes the rows over, with one unconditional write that moves the version, so every write a retired
+ * copy (from before a reload) or a retired conversation still has in flight is refused. "keep" (session.start with
+ * rows on) carries the rows over and closes running ones as interrupted: their closes belong to the old copy, which
+ * can no longer write. "empty" (rows off at start, so it also fences a retired copy's first write; session end with rows on) stores
+ * the empty list: no row. "retire" (session end with rows off) writes only over stored rows, so a /clear with rows
+ * off has no state effect. Never
+ * queued behind a slow write; later changes wait on it. */
+function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
   queue.value = undefined; queue.version = undefined;
-  const empty = { rows: [], errors: 0 };
-  const run = $.state.set(ACTIVITY, empty).then(written => { queue.value = empty; queue.version = written.version; });
+  const run = (async () => {
+    let value = EMPTY;
+    if (mode !== "empty") {
+      const now = Date.now(), stored = activityOf((await $.state.get(ACTIVITY)).value);
+      if (mode === "retire" && !stored.rows.length && !stored.errors) return;
+      if (mode === "keep") value = stored.rows.reduce((activity, row) => (row.state === "running" ? closeRow(activity, row.id, "interrupted", now) : activity), stored);
+    }
+    const written = await $.state.set(ACTIVITY, value);
+    queue.value = value; queue.version = written.version;
+  })();
   queue.tail = run.catch(() => { /* The next change reloads. */ });
   return run;
-}
-
-/** With activityRows off, rows an earlier activation stored (before a reload or /clear) are emptied, never shown later. */
-async function retireActivity($: EngineInterface): Promise<void> {
-  const held = activityOf((await $.state.get(ACTIVITY)).value);
-  if (held.rows.length || held.errors) await $.state.set(ACTIVITY, { rows: [], errors: 0 });
 }
 
 async function realRoot($: EngineInterface) {
@@ -302,7 +309,7 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     controller ??= createController($, selected, settings, signals);
     try { await claimSignals($, settings, signals); } catch { /* Unclaimed signals still work; only reload fencing is lost. */ }
-    if (!activityOn) try { await retireActivity($); } catch { /* Optional rows cannot replace the start. */ }
+    try { await claimActivity($, activityQueue, activityOn ? "keep" : "empty"); } catch { /* Optional rows cannot replace the start. */ }
     const { value: held } = await $.state.get(READING);
     if (held === undefined || !freshReading(held, Date.now())) await controller.event("session.start");
     else {
@@ -360,8 +367,7 @@ export const register: Register = (on, options) => {
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
-      if (activityOn) await resetActivity($, activityQueue);
-      else await retireActivity($);
+      await claimActivity($, activityQueue, activityOn ? "empty" : "retire");
     } catch { /* Optional rows cannot replace the session end, nor the compact cleanup below. */ }
     try {
       const held = await $.state.get(COMPACT);

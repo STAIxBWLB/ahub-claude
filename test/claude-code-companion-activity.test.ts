@@ -131,7 +131,7 @@ test("AC4/AC5: off stores nothing, pane unchanged, and on/off make the same proc
     await host.call("hub_send", 1); await host.call("hub_task_done", 2);
     await host.dispatch("session.end", { reason: "clear" });
     runs.push(host.runs);
-    if (options.activityRows !== "on") { expect(host.activity()).toBeUndefined(); expect(host.hooks.some(h => h.name === "prompt.submit")).toBe(false); }
+    if (options.activityRows !== "on") { expect(host.activity()).toEqual({ rows: [], errors: 0 }); expect(host.hooks.some(h => h.name === "prompt.submit")).toBe(false); }
     const fresh = await fake(options); await fresh.dispatch("session.start", {}); await fresh.call("hub_send", 1);
     panes.push((await fresh.pane()).filter(t => !/read \d+s ago/.test(t)));
   }
@@ -144,7 +144,7 @@ test("AC6: /clear and session end empty the list; subagent calls never add a row
   for (const reason of ["clear", "prompt_input_exit"]) {
     const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
     await host.call("hub_send", 1, undefined, { agentId: "sub" });
-    expect(host.activity()).toBeUndefined();
+    expect(host.activity()).toEqual({ rows: [], errors: 0 });
     await host.call("hub_send", 2, () => ({ result: 1, text: "", ref: "", isError: true }));
     const prompt = { origin: { kind: "composer" }, text: "hello" };
     let seen: unknown;
@@ -296,4 +296,29 @@ test("a pane draw that began before /clear shows none of the retired conversatio
   await host.dispatch("session.end", { reason: "clear" });
   release();
   expect((await drawing).join("\n")).not.toContain("hub_send");
+});
+
+test("an old copy's first row write held across a reload to off never lands", async () => {
+  elements();
+  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
+  let release!: () => void;
+  before.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
+  const call = before.call("hub_send", 1000);
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const after = await fake({ activityRows: "off" }, before.state); await after.dispatch("session.start", {});
+  release(); await call; await before.settle();
+  expect(before.activity()).toEqual({ rows: [], errors: 0 });
+});
+
+test("a reload that keeps rows on closes the old copy's running calls as interrupted, never leaves them running", async () => {
+  elements();
+  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const old = before.call("hub_send", 1100, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
+  await before.settle();
+  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
+  await after.call("hub_task_done", 1101, () => ({ result: "ok", text: "ok", ref: "r" }));
+  finish(); await old; await before.settle();
+  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "interrupted"], ["hub_task_done", "returned"]]);
 });

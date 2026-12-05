@@ -219,7 +219,7 @@ async function lifecycleHost() {
       return { stdout: JSON.stringify(value), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false };
     } },
     command: { register: async () => { effects++; } },
-    state: { set: async (_ref: unknown, value: Reading) => { effects++; readings.push(value); }, get: async (ref: { key: string }) => ({ value: ref.key === "reading" ? readings.at(-1) : undefined, version: 0 }) },
+    state: { set: async (ref: { key: string }, value: Reading) => { effects++; if (ref.key === "reading") readings.push(value); return { isSet: true, version: 1 }; }, get: async (ref: { key: string }) => ({ value: ref.key === "reading" ? readings.at(-1) : undefined, version: 0 }) },
     ui: { panes: async () => { effects++; return []; }, open: async () => { effects++; }, close: async () => { effects++; }, log: forbidden },
     store: new Proxy({}, { get: forbidden }), settings: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }),
   };

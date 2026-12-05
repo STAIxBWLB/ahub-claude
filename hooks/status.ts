@@ -56,7 +56,9 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       const row: Peer = { id, state: ["idle", "busy", "paused", "offline"].includes(String(peer.state)) ? String(peer.state) : "unknown" };
       if (row.state === "unknown") missing.push("peer.state");
       if (count(peer.queued)) row.queued = peer.queued; else missing.push("peer.queued");
-      if (typeof peer.attached === "boolean") row.attached = peer.attached; else missing.push("peer.attached");
+      // The contract emits attached only as false (no adapter attached): absent means attached.
+      if (peer.attached === undefined) row.attached = true;
+      else if (typeof peer.attached === "boolean") row.attached = peer.attached; else missing.push("peer.attached");
       // The contract emits needsReview only when nonzero (contract/companion-cli-v1.json): absent means 0.
       if (peer.needsReview === undefined) row.needsReview = 0;
       else if (count(peer.needsReview)) row.needsReview = peer.needsReview; else missing.push("peer.needsReview");

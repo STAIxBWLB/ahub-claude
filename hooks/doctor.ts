@@ -37,7 +37,8 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
     : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);
   // The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface).
   const paneFix = !facts.paneNote ? "" : /^no-surface/.test(facts.paneNote) ? "attach a terminal or desktop session that shows panes, then /hub."
-    : /column/i.test(facts.paneNote) ? "widen the terminal to the width the reason names, or close another pane, then /hub." : "do what the reason above names, then /hub.";
+    : /column/i.test(facts.paneNote) ? "widen the terminal to the width the reason names, or close another pane, then /hub."
+    : "run /hub to open it again; if it stays hidden, widen the terminal or use a terminal or desktop session that shows panes.";
   out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: ${paneFix}` : "Pane: no placement problem reported.");
   if (facts.settings) out.push(`Settings: ${facts.settings.join(", ")}.`);
   return out;

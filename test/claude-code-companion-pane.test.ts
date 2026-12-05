@@ -128,6 +128,25 @@ describe("R3 /hub doctor and /hub help", () => {
     const text = await h.controller.command("doctor", "composer", root);
     expect(h.calls).toHaveLength(1); expect(text).toContain("Hub: running.");
   });
+  test("doctor waits for the read in flight only, not a refresh an event queued behind it", async () => {
+    let clock = 10000, release!: (value: Response) => void;
+    const calls: number[] = [];
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: () => { calls.push(clock); return calls.length === 1 ? new Promise<Response>(resolve => { release = resolve; }) : new Promise<Response>(() => {}); } });
+    const first = controller.refresh();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    void controller.event("turn.end");
+    const doctor = controller.command("doctor", "composer", root);
+    clock += 1200; release(ok(raw({}))); void first;
+    const text = await Promise.race([doctor, new Promise<string>(resolve => setTimeout(() => resolve("waited for the queued read"), 200))]);
+    expect(text).toContain("Hub: running.");
+  });
+  test("a stale reading drops the budget pause label with Needs you", () => {
+    const reading = projectReading(raw({ budget: peer("paused", { paused: "budget: x" }) }), binding, 1000);
+    expect(lines(reading, 1000).find(line => line.includes("budget:"))).toContain("budget pause");
+    expect(lines(reading, 1000 + 60001).find(line => line.includes("budget:"))).not.toContain("budget pause");
+    expect(doctorLines({ state: "running" }, { paneNote: "the surface did not place it" }).at(-1)).toContain("Fix: run /hub to open it again");
+  });
   test("doctor never reuses a reading or joins a read that clear retired", async () => {
     let clock = 10000, release!: (value: Response) => void;
     const calls: number[] = [];

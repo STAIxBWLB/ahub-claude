@@ -22,6 +22,8 @@ export class CompanionController {
   private enabled = true;
   private binding?: Binding;
   private flight?: Promise<void>;
+  /** The read alone, without the queued refresh the flight's cleanup may start: what doctor joins. */
+  private flightRead?: Promise<void>;
   private pending = false;
   private lastStart = -Infinity;
   private last: Reading = { state: "unknown" };
@@ -41,7 +43,7 @@ export class CompanionController {
     // Doctor joins a current read in flight, or reuses a current reading under a second old (by when it arrived), or reads once.
     // A retired flight is not joined bare: refresh() marks it pending, so its finally runs the current read and doctor waits for that.
     const recent = this.lastGeneration === this.generation && this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
-    const joinable = this.flight && this.flightGeneration === this.generation ? this.flight : undefined;
+    const joinable = this.flight && this.flightGeneration === this.generation ? this.flightRead : undefined;
     if (argument === "doctor") await (joinable ?? (recent ? undefined : this.refresh()));
     else if (argument === "" || argument === "refresh") await this.refresh();
     if (argument === "doctor") return doctorLines(this.lastGeneration === this.generation ? this.last : { state: "unknown" }, await this.ports.hostFacts?.() ?? {}).join("\n");
@@ -83,7 +85,8 @@ export class CompanionController {
         if (current()) { this.last = { state: error instanceof CompanionError ? error.state : "unknown" }; this.lastGeneration = generation; await this.ports.publish(this.last); }
       }
     };
-    const flight = read().finally(async () => {
+    const reading = read();
+    const flight = reading.finally(async () => {
       // A stale finally must not clear a newer binding or start a disabled read.
       if (this.flight !== flight) return;
       this.flight = undefined;
@@ -92,6 +95,7 @@ export class CompanionController {
       if (again) await this.refresh();
     });
     this.flight = flight;
+    this.flightRead = reading;
     this.flightGeneration = generation;
     return flight;
   }

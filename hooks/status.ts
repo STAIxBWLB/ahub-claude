@@ -113,7 +113,7 @@ const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", 
 const groupOf = (p: Peer, fresh: boolean, permissionPeer?: string): number => fresh && ((p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer) ? 0
   : p.state === "busy" ? 1 : p.state === "idle" ? 2 : p.state === "paused" ? 3 : p.state === "offline" ? 4 : 5;
 // Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
-const peerText = (p: Peer, glyph: string, fresh: boolean, permissionPeer?: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}${p.id === permissionPeer ? "; permission request" : ""}`;
+const peerText = (p: Peer, glyph: string, fresh: boolean, permissionPeer?: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${fresh && p.budgetPaused ? "; budget pause" : ""}${p.id === permissionPeer ? "; permission request" : ""}`;
 /** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint.
  * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone. */
 export function paneRows(reading: Reading, now: number, root = ""): Row[] {

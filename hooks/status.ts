@@ -57,7 +57,9 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       if (row.state === "unknown") missing.push("peer.state");
       if (count(peer.queued)) row.queued = peer.queued; else missing.push("peer.queued");
       if (typeof peer.attached === "boolean") row.attached = peer.attached; else missing.push("peer.attached");
-      if (count(peer.needsReview)) row.needsReview = peer.needsReview; else missing.push("peer.needsReview");
+      // The contract emits needsReview only when nonzero (contract/companion-cli-v1.json): absent means 0.
+      if (peer.needsReview === undefined) row.needsReview = 0;
+      else if (count(peer.needsReview)) row.needsReview = peer.needsReview; else missing.push("peer.needsReview");
       // Producer pausedNote emits this exact prefix only for a retained budget record.
       if (typeof peer.paused === "string" && peer.paused.startsWith("budget: ")) row.budgetPaused = true;
       else if (peer.paused === "manual" || peer.paused === undefined && ["idle", "busy", "offline"].includes(row.state)) row.budgetPaused = false;

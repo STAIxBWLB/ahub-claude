@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Added opt-in hub status and attention notifications, and an optional absolute executable path for sessions with a different PATH (#4 R4).
+- A peer without `needsReview` reads as 0 held deliveries, as the CLI contract omits the field when zero; it read as unknown before.
 - `PRINCIPLES.md` names a test for each promise (`test/principles.test.ts` fails on a missing one); `surface.txt` lists every hook, call, state key and process, checked against `hooks/` (`test/surface.test.ts`); `test/cost.test.ts` prints the module's own cost against budgets (#10).
 
 - The pane groups peers by what they need: needs you (held deliveries, budget pause, a pending permission) first, then working, idle, paused, offline, unknown, each with a glyph. The header shows the hub version, state and reading age; each failure state puts its fix on its own line; offline and a missing executable add a short onboarding (#4 R2, R3).

@@ -43,7 +43,8 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
   const argv: string[][] = [], statuses: (string | undefined)[] = [], raised: string[] = [], cleared: string[] = [];
   const messages: string[] = [];
   const values = new Map<string, unknown>();
-  let processError: Error | undefined;
+  let processError: Error | undefined, drawing = false, refuseSignals = false, statusGate: Promise<void> | undefined;
+  const writes: string[] = [];
   let payload: unknown = { cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "idle", attached: true, needsReview: 1 } }, tasks: { in_review: 1 } };
   const host = {
     command: { register: async () => {} },
@@ -54,17 +55,27 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
       if (processError) throw processError;
       return { stdout: JSON.stringify(payload), stderr: "", exitCode: 0 };
     } },
-    state: { get: async ({ key }: { key: string }) => ({ value: structuredClone(values.get(key)) }), set: async ({ key }: { key: string }, next: unknown) => { values.set(key, structuredClone(next)); } },
+    state: { get: async ({ key }: { key: string }) => ({ value: structuredClone(values.get(key)) }), set: async ({ key }: { key: string }, next: unknown) => {
+      // The host refuses $.state.set while a ui.render hook draws.
+      if (drawing) { writes.push(`refused ${key}`); throw new Error("refused while drawing"); }
+      if (key === "signals" && refuseSignals) throw new Error("write refused");
+      writes.push(key); values.set(key, structuredClone(next));
+    } },
     ui: {
       panes: async () => [{ id: "agent-hub", isPlaced: false }],
-      status: async (text: string | undefined) => { statuses.push(text); },
+      status: async (text: string | undefined) => { statuses.push(text); await statusGate; },
       notify: async (text: string, { key }: { key: string }) => { raised.push(key); messages.push(text); return { isSent: await send() }; },
       cancelNotify: async (key: string) => { cleared.push(key); return { isSent: cancel() }; },
     },
   };
   return {
-    invoke: (name: string, event: unknown = {}) => hooks.get(name)!(host, event, () => undefined),
-    argv, statuses, raised, cleared, messages,
+    invoke: async (name: string, event: unknown = {}) => {
+      drawing = name === "AbovePrompt";
+      try { return await hooks.get(name)!(host, event, () => undefined); } finally { drawing = false; }
+    },
+    argv, statuses, raised, cleared, messages, writes,
+    refuseSignals: (refuse: boolean) => { refuseSignals = refuse; },
+    holdStatus: (gate: Promise<void> | undefined) => { statusGate = gate; },
     reload,
     failProcess: (error: Error) => { processError = error; },
     reading: () => values.get("reading") as Reading | undefined,
@@ -195,13 +206,14 @@ test("partial evidence preserves sent keys and a refused cancellation is retried
     host.replace({ ...base, peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, needs: { first: { kind: "approval", level: "act", until: now + 10000 } } });
     await host.invoke("session.start");
     expect(host.raised).toEqual(["held:codex", "budget:codex", "permission"]);
-    for (const partial of [{ ...base }, { ...base, peers: { codex: { state: "paused" } }, needs: { first: { kind: "approval", level: "act" } } }]) {
+    for (const partial of [{ ...base }, { ...base, peers: { codex: { state: "paused", needsReview: "unknown" } }, needs: { first: { kind: "approval", level: "act" } } }]) {
       host.replace(partial);
       now += 1000;
       await host.invoke("turn.complete");
       expect(host.cleared).toEqual([]);
     }
-    host.replace({ ...base, peers: { codex: { state: "idle", needsReview: 0 } }, needs: {} });
+    // The contract omits needsReview when it is zero: an idle peer without it has cleared its held deliveries.
+    host.replace({ ...base, peers: { codex: { state: "idle" } }, needs: {} });
     now += 1000;
     await host.invoke("turn.complete");
     expect(host.cleared).toEqual(["held:codex", "budget:codex", "permission"]);
@@ -219,4 +231,57 @@ test("doctor points a missing configured executable back to ahubPath", async () 
   expect(text).toContain("The ahubPath setting points to no executable.");
   expect(text).toContain("Correct ahubPath in the plugin configuration or clear it to use PATH.");
   expect(text).not.toContain(enabled.ahubPath);
+});
+
+test("the band never writes state; a status line it retires is recorded by the next event", async () => {
+  const host = fixture({ statusLine: "summary" });
+  await host.invoke("session.start");
+  host.age();
+  const before = host.writes.length;
+  await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: false } });
+  expect(host.statuses.at(-1)).toBeUndefined();
+  expect(host.writes).toHaveLength(before);
+  host.failProcess(new Error("down"));
+  await host.invoke("turn.complete");
+  expect(host.writes).toContain("signals");
+  expect(host.statuses.filter(text => text === undefined)).toHaveLength(1);
+});
+
+test("a refused bookkeeping write neither re-raises a sent notification nor loses it at exit", async () => {
+  const originalNow = Date.now;
+  let now = 100000;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled);
+    host.refuseSignals(true);
+    await host.invoke("session.start");
+    now += 1000;
+    await host.invoke("turn.complete");
+    expect(host.raised).toEqual(["held:codex"]);
+    await host.invoke("session.end", { reason: "exit" });
+    expect(host.cleared).toEqual(["held:codex"]);
+  } finally { Date.now = originalNow; }
+});
+
+test("a publish while the band retires a status line is reconciled, not dropped", async () => {
+  const originalNow = Date.now;
+  let now = 100000, release!: () => void;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled);
+    await host.invoke("session.start");
+    host.age();
+    host.holdStatus(new Promise<void>(resolve => { release = resolve; }));
+    const shown = host.statuses.length;
+    const band = host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: false } });
+    for (let spin = 0; host.statuses.length === shown && spin < 100; spin++) await Promise.resolve();
+    expect(host.statuses).toHaveLength(shown + 1); // The band is inside its status call.
+    host.holdStatus(undefined);
+    host.replace({ cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, tasks: {} });
+    now += 1000;
+    await host.invoke("turn.complete");
+    release();
+    await band;
+    expect(host.raised).toEqual(["held:codex", "budget:codex"]);
+  } finally { Date.now = originalNow; }
 });

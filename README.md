@@ -6,7 +6,7 @@ See what your agent-hub peers need without leaving Claude Code: a read-only pane
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code 2.1.337 declared](https://img.shields.io/badge/Claude%20Code-2.1.337%20declared-orange.svg)](COMPATIBILITY.md)
 
-**Support status: fixture only.** The companion is tested against Claude Code's declared types and a fake host, but no native receipt has been run yet: painting in a real session, the marketplace install and the minimum Claude Code version are not qualified. See the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json). Before relying on a receipt, match its source commit to your installed copy and confirm its surface and Claude Code version match your session. Try it in one session first.
+**Support status: terminal qualified on Claude Code 2.1.337.** A native receipt ([receipts/terminal.md](receipts/terminal.md)) passed every terminal leg in a real 2.1.337 session at the commit this repository's marketplace entry installs. Desktop, VS Code and mobile have no native receipt, and the minimum Claude Code version and the install from this repository's own marketplace entry are not qualified. See the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json). Before relying on a receipt, match its source commit to your installed copy and confirm its surface and Claude Code version match your session. Try it in one session first.
 
 # Install
 
@@ -113,7 +113,7 @@ or `/plugin` in a session. This removes only that scope's copy and leaves the ma
 
 # Known limitations
 
-- Fixture only. Native painting, marketplace installation and the minimum Claude Code version remain unverified. Check the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json) and match any receipt to your installed source commit, surface and Claude Code version.
+- Only the terminal on Claude Code 2.1.337 is qualified. Desktop, VS Code and mobile, other Claude Code versions, the minimum version and the install from this repository's marketplace entry remain unverified. Check the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json) and match any receipt to your installed source commit, surface and Claude Code version.
 - VS Code and mobile do not declare the attention line; the pane and tool rows there are not qualified.
 - The reading is partial: task lists, permission details, held-delivery details and an offline peer's in-progress work are not available from the status read, and the pane says so.
 - The project binding checks the hub's identity, not that its registration still exists.

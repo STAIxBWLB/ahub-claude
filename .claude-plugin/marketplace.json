@@ -1,11 +1,17 @@
 {
   "name": "ahub-claude",
-  "owner": { "name": "Young Joon Lee" },
+  "owner": {
+    "name": "Young Joon Lee"
+  },
   "plugins": [
     {
       "name": "agent-hub-companion",
-      "source": "./",
-      "description": "Optional read-only agent-hub pane for Claude Code. Fixture-only: no native receipt has been run.",
+      "source": {
+        "source": "url",
+        "url": "https://github.com/STAIxBWLB/ahub-claude.git",
+        "sha": "97fbac529a1e5487ca30eb79ade32ea757e5c645"
+      },
+      "description": "Optional read-only agent-hub pane for Claude Code. Pinned to the commit natively qualified on the Claude Code 2.1.337 terminal; other surfaces are not qualified.",
       "category": "development"
     }
   ]

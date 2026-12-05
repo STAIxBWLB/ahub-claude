@@ -7,6 +7,8 @@ import { joined, lex, pretty, tokenAt } from "./lex.ts";
 // The same list is derived from hooks/ here; any difference fails with its file:line. The scan reads tokens (test/lex.ts),
 // so spacing, line breaks, comments, `?.` and string contents neither hide nor fake a form. Not a type-level proof:
 // a member reached through an alias of $ would escape it, so computed and destructured $ access is refused below.
+// Scope (#10 AC1): ordinary spellings. Code written to evade a static scan (escaped identifiers, names built at run
+// time, syntax that makes the lexer misread what follows) is code review's to catch; the scan fails closed where it can.
 const ROOT = join(import.meta.dir, "..");
 export function hookSources(dir = join(ROOT, "hooks")): Map<string, string> {
   // Every .ts and .tsx file under hooks/, subfolders included, keyed by its path relative to hooks/.
@@ -103,7 +105,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
     // A forbidden name is refused as a string too (obj["setTimeout"]), and a string with an escape where the ledger reads
     // a name (a hook event, a state key or plugin) is refused, since the scan does not decode escapes.
-    const NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "queueMicrotask", "fetch", "store", "env", "clock"]);
+    const NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "queueMicrotask", "fetch", "store", "env", "clock", "ports"]);
     const named = tokens.flatMap(token => token.string !== undefined && NAMES.has(token.string) ? [report(token.line, "forbidden name as a string")] : []);
     // hooks/ imports only its own files (./ or ../) and the host's type-only module, so no process, network or timer
     // API arrives through a module the ledger does not read.
@@ -116,7 +118,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     // A slash the lexer misreads as a regex (x.of / y) would hide the code up to the next slash, so a regex body that
     // holds a forbidden name, a $ access or a hook registration is refused. No regex in hooks/ needs one.
     const swallowed = tokens.flatMap(token => token.regex !== undefined
-      && /(?<![\w$])(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics|fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel|globalThis|window|Bun|Reflect|eval|Function|require|process|import)(?![\w$])|\$\s*[.[]|(?<![\w$.])on\s*\(/.test(token.regex)
+      && /(?<![\w$])(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics|fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel|globalThis|window|Bun|Reflect|eval|Function|require|process|import)(?![\w$])|\$\s*(?:\?\.|[.[])|(?<![\w$.])on\s*\(/.test(token.regex)
       ? [report(token.line, "regex holding code")] : []);
     // A backslash in code is an escaped identifier (set\u0054imeout), which the scan does not decode: refused.
     const escapedNames = tokens.flatMap(token => token.text === "\\" ? [report(token.line, "escaped identifier")] : []);
@@ -262,7 +264,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['import { x } from "./../helper.ts";', "import outside hooks/"],
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
     ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"],
-    ["const signal = AbortSignal.timeout(1000);", "timer"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
+    ["const signal = AbortSignal.timeout(1000);", "timer"], ['await this["ports"].run(call);', "forbidden name as a string"],
+    ["const of = 4; const r = of / ($?.store.get(x), 2);", "regex holding code"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
     ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"],
     ['on("tool.call", async (host, e, next) => next(e));', "hook registration not canonical"],
     ['on("ui.render", { component: "X" }, async (host, e) => null);', "hook registration not canonical"]] as const) {

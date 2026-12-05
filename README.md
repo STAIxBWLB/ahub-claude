@@ -97,7 +97,7 @@ The pane's second line is a fixed sentence for its state; the line after it is t
 | The hub identity does not match the session project binding. | Start a new Claude Code session in the project's folder. |
 | Hub reading is older than 60 seconds. | `/hub refresh`. |
 | Hub status is unknown. / The ahub read timed out. / The ahub read failed. | `/hub refresh`. If it repeats, run `/hub doctor`. |
-| The ahub output exceeded the byte limit and was discarded. | `/hub refresh`. If it repeats, either the output is over 256 KiB (for example very many peers) or Claude Code cut it short; run `ahub status --json` in a terminal and compare its size. |
+| The ahub output exceeded the byte limit and was discarded. | `/hub refresh`. If it repeats, either the output is over 256 KiB (for example very many peers) or Claude Code cut it short; in the project's folder run `ahub --project "$PWD" status --json 2>&1 | wc -c`: the limit counts both output streams together. |
 | The ahub output was not recognized and was discarded. | `/hub refresh`. If it repeats, run `ahub status --json` in a terminal: output that is not valid JSON points at the hub or its startup, a valid but different shape at a version mismatch (check with `/hub doctor`, then upgrade agent-hub). |
 | Some public fields are unavailable; unknown values are not zero. | Nothing to fix: the hub does not report every field. An unknown value is shown as unknown, never as 0. |
 
@@ -109,7 +109,7 @@ If `/hub` says the pane is not shown, the reason it gives names the fix: widen t
 claude plugin uninstall agent-hub-companion --scope user   # or project / local, the scope you installed with
 ```
 
-or `/plugin` in a session. This removes only that scope's copy and leaves the marketplace registered. Do not remove the marketplace (`claude plugin marketplace remove ahub-claude`) to finish an uninstall: it acts on every scope and uninstalls every copy installed from it, with their saved settings and data. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code's plugin data folder is kept only if you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
+or `/plugin` in a session. This removes only that scope's copy and leaves the marketplace registered. Do not remove the marketplace (`claude plugin marketplace remove ahub-claude`) to finish an uninstall: it acts on every scope and uninstalls every copy installed from it, with their saved settings and data. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code deletes the plugin's data folder when the last installed copy (in any scope) is uninstalled, unless you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
 
 # Known limitations
 

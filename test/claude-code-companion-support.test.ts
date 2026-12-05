@@ -70,6 +70,8 @@ test("committed matrix: only the terminal is qualified, by its own receipt, and 
   // The ahub-side half (agent-hub's own marketplace lists only `agent-hub`) stays in agent-hub's test/companion-contract.test.ts. This repository's marketplace lists this one plugin and nothing else.
   const marketplace = JSON.parse(readFileSync(new URL("../.claude-plugin/marketplace.json", import.meta.url), "utf8"));
   expect(marketplace.plugins.map((plugin: any) => plugin.name)).toEqual(["agent-hub-companion"]);
+  // The entry installs exactly the commit the terminal receipt qualified, never main's moving head (#4 R5).
+  expect(marketplace.plugins[0].source).toEqual({ source: "url", url: "https://github.com/STAIxBWLB/ahub-claude.git", sha: matrix.surfaces.find((row: any) => row.name === "terminal").qualifiedSourceHead });
   expect(JSON.parse(readFileSync(new URL("../.claude-plugin/plugin.json", import.meta.url), "utf8")).name).toBe("agent-hub-companion");
 });
 

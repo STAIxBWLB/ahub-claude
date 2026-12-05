@@ -6,7 +6,7 @@ See what your agent-hub peers need without leaving Claude Code: a read-only pane
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code 2.1.337 declared](https://img.shields.io/badge/Claude%20Code-2.1.337%20declared-orange.svg)](COMPATIBILITY.md)
 
-**Support status: terminal qualified on Claude Code 2.1.337.** A native receipt ([receipts/terminal.md](receipts/terminal.md)) passed every terminal leg in a real 2.1.337 session at the 0.2.0 source. Desktop, VS Code and mobile have no native receipt, and the minimum Claude Code version and the install from this repository's own marketplace entry are not qualified. See the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json). Before relying on a receipt, match its source commit to your installed copy and confirm its surface and Claude Code version match your session. Try it in one session first.
+**Support status: terminal qualified on Claude Code 2.1.337.** A native receipt ([receipts/terminal.md](receipts/terminal.md)) passed every terminal leg in a real 2.1.337 session at the commit this repository's marketplace entry installs. Desktop, VS Code and mobile have no native receipt, and the minimum Claude Code version and the install from this repository's own marketplace entry are not qualified. See the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json). Before relying on a receipt, match its source commit to your installed copy and confirm its surface and Claude Code version match your session. Try it in one session first.
 
 # Install
 

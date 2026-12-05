@@ -42,7 +42,7 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30e
     "01, 09, 10, 11, 17 statusLine: shown beside a user statusLine command; retired on an unreadable hub, a refused binding and a reading older than 60 s (on redraw, no read); off shows none",
     "12, 17 notifications: one plugin_notification per session for a real hold, none on two unchanged refreshes; off sends none with a hold present",
     "16, 18 activityRows: on lists hub_inbox and hub_delivery_resolve with state and duration only; off lists none after a hub call",
-    "19-22 modelInputsOnOff: /context categories equal enabled and disabled (second pair identical; first enabled run listed one extra remote connector tool; the companion registers no tool)",
+    "25 modelInputsOnOff: peer B received the same channel probe and called hub_inbox with the companion enabled and disabled; the API request blocks the transcript records (system reminders and context of the first request, the delivered channel text, the hub_inbox tool result) are equal after normalizing ids, timestamps, revisions and ages, with no companion text in either; one-character negative controls are caught. 19-22: /context categories equal on and off (one enabled run listed one extra remote connector tool; the companion registers no tool and no prompt hook)",
     "23, 24 disableRemove and standaloneHub: disabled and uninstalled, session A shows no companion surface and makes no read; peer B receives and answers a hub channel message",
     "Captures are kept by the person outside the repository: they contain local paths"
   ]
@@ -52,7 +52,7 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30e
 # Qualification scope
 
 - Record the exact surface, platform, Claude Code version, source head, date and observed evidence independently for this leg.
-- Use an isolated HOME and CLAUDE_CONFIG_DIR with a scratch hub. No mod was installed/enabled/loaded or removed by the C3 implementation task, no account was copied and no native/model turn was run.
+- Use an isolated HOME and CLAUDE_CONFIG_DIR with a scratch hub; copy no account.
 - Check canonical-root/pinned-daemon-projectId refusal, status-only bounds, genuine composer versus non-composer behavior, model-input preservation and clear/exit behavior. Registry existence/uniqueness is not verified by this mod.
 - Observe the pane; where AbovePrompt is declared, raise and clear a genuine needs_review hold. Record native paint and actual behavior rather than a fixture result.
 - Record disable/remove and standalone channel/peers/hub independence separately. No channel-row or compact-row qualification is claimed: Claude Code 2.1.337's terminal draws each MCP call as one collapsed `Called <server>` line, so the compact hub rows were not drawn in the #4 R5 dry run.
@@ -64,4 +64,4 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30e
 - Count actions with C0's rule. Known-subset notice, explicit refresh and complete console follow-up are different endpoints; keep actual counts null until observed.
 - A working tested version does not by itself prove a minimum. Record an explicit native version boundary before making that separate claim.
 
-The declared API/source fixtures are the current ceiling. Native pane, band, original-row toggle, gesture origins and disable behavior remain unobserved.
+Observed natively on this surface: every leg above, at the qualified head. Not covered by this receipt: compact rows (not drawn by this terminal), doctor's old-hub and not-placed outcomes, notification cancel and display (fixtures), a minimum version, and installs other than the pinned url source.

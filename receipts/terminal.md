@@ -44,6 +44,8 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30e
     "16, 18 activityRows: on lists hub_inbox and hub_delivery_resolve with state and duration only; off lists none after a hub call",
     "25 modelInputsOnOff: peer B received the same channel probe and called hub_inbox with the companion enabled and disabled; the API request blocks the transcript records (system reminders and context of the first request, the delivered channel text, the hub_inbox tool result) are equal after normalizing ids, timestamps, revisions and ages, with no companion text in either; one-character negative controls are caught. 19-22: /context categories equal on and off (one enabled run listed one extra remote connector tool; the companion registers no tool and no prompt hook)",
     "23, 24 disableRemove and standaloneHub: disabled and uninstalled, session A shows no companion surface and makes no read; peer B receives and answers a hub channel message",
+    "26-28 binding pin: a session bound at start was refused (doctor names the binding fix, status line retired) when the status output carried another projectId, still refused after /clear, and matched again when the id returned. The hub derives its id from the folder and rewrites it on start, so the drift came from an ahubPath wrapper that rewrites projectId in the real hub's status output; the companion and host were real",
+    "29, 30 clear and exit: /clear retires the status line with no read and the next read (/hub refresh) shows it again; after /exit no read and no ahub process remain",
     "Captures are kept by the person outside the repository: they contain local paths"
   ]
 }

@@ -39,7 +39,7 @@ env -i PATH=/usr/bin:/bin HOME=/absolute/scratch/home CLAUDE_CONFIG_DIR=/absolut
 
 Executable/runtime PATH requirements must be checked for that installation. This example neither starts a hub nor supplies account credentials. No install, enable, interactive load or removal was executed for C3. No real Claude profile/settings were loaded or changed. C1's separately authorized source-CLI hub-status measurement remains a different evidence class.
 
-To disable the session opt-in, exit that scratch Claude session and restart without `--plugin-dir`. To remove the placed files, discard only the scratch companion copy you created after exiting. Do not remove another installation or edit profile settings. Persistent `plugin install`, `enable`, `disable` and `uninstall` identifiers are not published here because this distribution has no qualified registered installation. Static validation is not registration or native loading.
+To disable the session opt-in, exit that scratch Claude session and restart without `--plugin-dir`. To remove the placed files, discard only the scratch companion copy you created after exiting. Do not remove another installation or edit profile settings. At C3, persistent `plugin install`, `enable`, `disable` and `uninstall` identifiers were not published because this distribution had no qualified registered installation; the README now gives install and uninstall commands while the support status stays fixture only. Static validation is not registration or native loading.
 
 ## Surface qualification and action counts
 

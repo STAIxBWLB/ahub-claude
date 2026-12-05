@@ -140,7 +140,8 @@ export const register: Register = on => {
         },
       })), ...(original === undefined ? [] : [original])) as RenderElement;
   });
-  on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
+  // The matcher spells the pane id as a literal (it equals PANE), so the surface ledger reads the value the host matches.
+  on("ui.render", { component: "Pane", requestId: "agent-hub" }, async ($, e) => {
     const { Box, Text, Button } = $.ui.resolve(e);
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);

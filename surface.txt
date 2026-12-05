@@ -1,0 +1,30 @@
+# Every host hook, $ call, state key and process the companion uses, derived from hooks/ by test/surface.test.ts.
+# A pull request that changes this file says why in its description (AGENTS.md).
+call: $.command.register
+call: $.fs.stat
+call: $.process.run
+call: $.session.root
+call: $.session.version
+call: $.state.get
+call: $.state.set
+call: $.ui.close
+call: $.ui.log
+call: $.ui.open
+call: $.ui.panes
+call: $.ui.resolve
+env: none
+hook: command.run{ command: "hub" }
+hook: session.end
+hook: session.start
+hook: tool.call
+hook: turn.complete
+hook: ui.render{ component: "AbovePrompt" }
+hook: ui.render{ component: "Pane", requestId: "agent-hub" }
+hook: ui.render{ component: "ToolUse" }
+launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }
+process: ahub --project <root> status --json { cwd: root, ...LIMITS }
+read: ports.run
+state: compactRows
+state: reading
+store: none
+timer: none

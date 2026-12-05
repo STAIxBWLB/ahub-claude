@@ -322,3 +322,21 @@ test("a reload that keeps rows on closes the old copy's running calls as interru
   finish(); await old; await before.settle();
   expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "interrupted"], ["hub_task_done", "returned"]]);
 });
+
+test("a start claim whose write is held across /clear never restores the retired rows", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1200);
+  let release!: () => void;
+  host.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
+  const starting = host.dispatch("session.start", {});
+  // Let the start claim reach its held write.
+  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
+  const clearing = host.dispatch("session.end", { reason: "clear" });
+  // The clear gets every chance to write its empty list before the held start write goes on.
+  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
+  release(); await Promise.all([starting, clearing]);
+  expect(host.activity()).toEqual({ rows: [], errors: 0 });
+  await host.call("hub_task_done", 1201, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
+});

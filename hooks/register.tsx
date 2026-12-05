@@ -16,7 +16,7 @@ const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
  * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole,
  * but only over the version this activation last read or wrote: a reload's new activation, a reset or a retire
  * moves the version, and a retired writer's change is then refused instead of publishing its stale list. */
-type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity; version?: number };
+type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
@@ -48,7 +48,8 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
  * queued behind a slow write; later changes wait on it. */
 function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
   queue.value = undefined; queue.version = undefined;
-  const run = (async () => {
+  // Claims run in order (each one get and one set): a start claim still in flight never lands after a clear's.
+  const run = queue.claiming.then(async () => {
     let value = EMPTY;
     if (mode !== "empty") {
       const now = Date.now(), stored = activityOf((await $.state.get(ACTIVITY)).value);
@@ -57,8 +58,8 @@ function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | 
     }
     const written = await $.state.set(ACTIVITY, value);
     queue.value = value; queue.version = written.version;
-  })();
-  queue.tail = run.catch(() => { /* The next change reloads. */ });
+  });
+  queue.claiming = queue.tail = run.catch(() => { /* The next change reloads. */ });
   return run;
 }
 
@@ -300,7 +301,7 @@ export const register: Register = (on, options) => {
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
   const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
   let activitySeq = 0;
-  const activityQueue: ActivityQueue = { tail: Promise.resolve(), epoch: () => uiEpoch };
+  const activityQueue: ActivityQueue = { tail: Promise.resolve(), claiming: Promise.resolve(), epoch: () => uiEpoch };
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -366,13 +367,14 @@ export const register: Register = (on, options) => {
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
-    try {
-      await claimActivity($, activityQueue, activityOn ? "empty" : "retire");
-    } catch { /* Optional rows cannot replace the session end, nor the compact cleanup below. */ }
-    try {
-      const held = await $.state.get(COMPACT);
-      if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
-    } catch { /* UI cleanup cannot replace the session end. */ }
+    // Side by side: a slow row claim never holds the compact cleanup, and neither fault replaces the session end.
+    await Promise.allSettled([
+      claimActivity($, activityQueue, activityOn ? "empty" : "retire"),
+      (async () => {
+        const held = await $.state.get(COMPACT);
+        if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
+      })(),
+    ]);
     return next(e);
   });
   if (activityOn) on("prompt.submit", async ($, e, next) => {

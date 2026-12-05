@@ -2,7 +2,8 @@ import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { attentionLines } from "./attention.ts";
 import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
-import { CompanionError, LIMITS, lines, type Reading } from "./status.ts";
+import { HELP } from "./doctor.ts";
+import { CompanionError, LIMITS, consoleCommand, paneRows, type Reading } from "./status.ts";
 
 const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
@@ -14,7 +15,8 @@ async function realRoot($: EngineInterface) {
   if (stat.kind !== "dir" || !stat.realPath?.startsWith("/")) throw new CompanionError("binding");
   return stat.realPath;
 }
-function createController($: EngineInterface, selected: { root: string }): CompanionController {
+const note = (value: unknown): string | undefined => typeof value === "string" && value.trim() ? value.replace(/[\p{Cc}\p{Cf}]+/gu, " ").slice(0, LIMITS.maxText) : undefined;
+function createController($: EngineInterface, selected: { root: string; placement?: string }): CompanionController {
   return new CompanionController({
     realRoot: async () => {
       const current = await realRoot($);
@@ -37,8 +39,16 @@ function createController($: EngineInterface, selected: { root: string }): Compa
     },
     publish: async (reading: Reading) => { await $.state.set(READING, reading); },
     toggle: async () => {
-      if ((await $.ui.panes()).some(pane => pane.id === PANE)) await $.ui.close({ id: PANE });
-      else await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" });
+      if ((await $.ui.panes()).some(pane => pane.id === PANE)) { await $.ui.close({ id: PANE }); selected.placement = undefined; return; }
+      const opened: { isPlaced?: boolean; reason?: string } | void = await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" });
+      // An older host resolves nothing; only an explicit refusal is reported.
+      selected.placement = opened && opened.isPlaced === false ? note(opened.reason) ?? "the surface did not place it" : undefined;
+      return selected.placement;
+    },
+    hostFacts: async () => {
+      let claudeCode: string | undefined;
+      try { claudeCode = typeof $.session.version === "function" ? note((await $.session.version()).version) : undefined; } catch { /* Unknown stays unknown. */ }
+      return { claudeCode, paneNote: selected.placement };
     },
   });
 }
@@ -46,10 +56,10 @@ function createController($: EngineInterface, selected: { root: string }): Compa
 /** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional and not native-qualified. */
 export const register: Register = on => {
   let controller: CompanionController | undefined;
-  const selected = { root: "" };
+  const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
   on("session.start", async ($, e, next) => {
-    await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console" });
+    await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     await (controller ??= createController($, selected)).event("session.start");
     return next(e);
   });
@@ -118,8 +128,18 @@ export const register: Register = on => {
       })), ...(original === undefined ? [] : [original])) as RenderElement;
   });
   on("ui.render", { component: "Pane", requestId: PANE }, async ($, e) => {
-    const { Box, Text } = $.ui.resolve(e);
+    const { Box, Text, Button } = $.ui.resolve(e);
+    const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
-    return h(Box, { flexDirection: "column" }, ...lines(value ?? { state: "unknown" }, Date.now()).map((line, i) => h(Text, { key: String(i) }, line))) as RenderElement;
+    const live = () => uiActive && epoch === uiEpoch;
+    // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
+    const keys = [
+      { key: "refresh", label: "Refresh", hotkey: "r", onPress: async () => { if (live()) await controller?.refresh(); } },
+      { key: "console", label: "Console command", hotkey: "c", onPress: () => { if (live()) $.ui.log(selected.root ? consoleCommand(selected.root) : "Hub project is unavailable. Run /hub refresh."); } },
+      { key: "help", label: "Help", hotkey: "h", onPress: () => { if (live()) for (const line of HELP) $.ui.log(line); } },
+    ];
+    return h(Box, { flexDirection: "column" },
+      ...paneRows(value ?? { state: "unknown" }, Date.now()).map((row, i) => h(Text, { key: String(i), ...(row.tone === "heading" ? { bold: true } : row.tone === "warning" ? { color: "warning" } : row.tone === "dim" ? { dimColor: true } : {}) }, row.text)),
+      h(Box, { key: "keys", flexDirection: "row", gap: 1 }, ...keys.map(props => h(Button, props)))) as RenderElement;
   });
 };

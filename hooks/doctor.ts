@@ -1,0 +1,41 @@
+/** /hub doctor and /hub help text. Pure: no host, filesystem, process or persistence access. */
+import { FIXES, MIN_AHUB, SENTENCES, older, type Reading } from "./status.ts";
+
+/** The Claude Code declaration the module is checked against (host-contract-v1.json r0). */
+export const DECLARED_CLAUDE_CODE = "2.1.337";
+export type HostFacts = { claudeCode?: string; paneNote?: string; settings?: string[] };
+
+export const HELP = [
+  "/hub: open or close the pane and read the hub once.",
+  "/hub refresh: read the hub once.",
+  "/hub console: print the command that opens the hub console in a terminal.",
+  "/hub doctor: check the setup with at most one read.",
+  "/hub help: this text.",
+  "Pane keys while the pane has focus: r refresh, c console command, h help.",
+  "It never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never changes what the model reads.",
+  "Only your own typed command or key press reads the hub, once; nothing runs on a timer.",
+];
+
+const reached = (r: Reading) => ["running", "partial", "stale", "unavailable_version"].includes(r.state);
+const version = /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/;
+
+/** One line per check, each failing one with its fix. */
+export function doctorLines(r: Reading, facts: HostFacts): string[] {
+  const out = ["Hub doctor:"];
+  out.push(r.state === "missing_cli" ? `ahub executable: not found. Fix: ${FIXES.missing_cli}` : r.state === "unknown" ? "ahub executable: not checked; the read failed before it started." : "ahub executable: found.");
+  if (r.state === "offline") out.push(`Hub: not running for this project. Fix: ${FIXES.offline}`);
+  else if (reached(r)) out.push("Hub: running.");
+  else if (r.state !== "missing_cli" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);
+  out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).`
+    : older(r.version, MIN_AHUB) ? `Hub version: ${r.version}, older than ${MIN_AHUB}. Fix: ${FIXES.unavailable_version}`
+    : `Hub version: ${r.version} (contract companion-cli-v1, ${MIN_AHUB} or later).`);
+  out.push(r.state === "binding" ? `Project binding: refused; the hub's folder or project id is not this session's. Fix: ${FIXES.binding}`
+    : reached(r) ? "Project binding: the hub's folder and project id match this session." : "Project binding: not checked.");
+  const cc = facts.claudeCode && version.test(facts.claudeCode) ? facts.claudeCode : undefined;
+  out.push(!cc ? "Claude Code: version unknown."
+    : older(cc, DECLARED_CLAUDE_CODE) ? `Claude Code ${cc}: older than the declared types (${DECLARED_CLAUDE_CODE}); some views may not draw.`
+    : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);
+  out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}` : "Pane: no placement problem reported.");
+  if (facts.settings) out.push(`Settings: ${facts.settings.join(", ")}.`);
+  return out;
+}

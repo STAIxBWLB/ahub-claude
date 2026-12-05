@@ -4,7 +4,7 @@ import { attentionLines } from "../hooks/attention.ts";
 import { consoleCommand, projectReading, type Reading } from "../hooks/status.ts";
 const root = "/fixture/a b'; $(touch never-run)";
 const binding = { root, projectId: "p_fixture" };
-const rawStatus = { cwd: root, projectId: binding.projectId, version: "0.35.0", peers: {}, tasks: {} };
+const rawStatus = { cwd: root, projectId: binding.projectId, version: "0.37.0", peers: {}, tasks: {} };
 const positive = () => projectReading({ ...rawStatus,
   // `paused` as the contract lists it: "manual" or a string starting "budget: ". The ahub-side producer cases stay in agent-hub (test/companion-contract.test.ts), so the value is written out here.
   peers: { claude: { state: "paused", queued: 0, attached: true, needsReview: 2, paused: "budget: PRIVATE_REASON, resets 12:00:09 AM" } },

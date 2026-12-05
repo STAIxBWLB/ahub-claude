@@ -1,5 +1,13 @@
 /** Closed public projection. No host, filesystem, process or persistence access. */
 export const LIMITS = { timeoutMs: 5000, maxOutputBytes: 262144, maxRows: 256, maxText: 240 } as const;
+/** The contract's `since` (contract/companion-cli-v1.json). An older hub reads as unavailable_version. */
+export const MIN_AHUB = "0.37.0";
+/** Dotted numeric comparison of the release part only; a pre-release counts as its release. */
+export const older = (version: string, than: string): boolean => {
+  const a = version.split(/[-+]/)[0]!.split(".").map(Number), b = than.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (a[i]! !== b[i]!) return a[i]! < b[i]!;
+  return false;
+};
 export type Binding = { root: string; projectId: string };
 export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";
 export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number; contextMark?: "!" | "!!" };
@@ -9,7 +17,7 @@ export const SENTENCES: Record<State, string> = {
   running: "Hub reading is current.", stale: "Hub reading is older than 60 seconds. Run /hub refresh.",
   partial: "Some public fields are unavailable; unknown values are not zero.",
   offline: "No hub is running for this project. Run ahub up yourself in a terminal.",
-  unavailable_version: "This hub version cannot supply the companion's public fields.",
+  unavailable_version: "This hub is older than agent-hub 0.37.0 or cannot supply the companion's public fields.",
   unknown: "Hub status is unknown. Run /hub refresh.",
   binding: "The hub identity does not match the session project binding. Check the selected project and start a new session.",
   missing_cli: "The ahub executable is unavailable.", timeout: "The ahub read timed out.",
@@ -75,7 +83,7 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
   // Only status counts are admitted. No board or global project inventory is requested.
   missing.push("budget reason/reset time", "full permission inventory", "held delivery detail", "task list", "role-specific task list", "registration inventory");
   result.missing = [...new Set(missing)];
-  result.state = !result.version && !result.peers && !result.tasks ? "unavailable_version" : missing.length ? "partial" : "running";
+  result.state = !result.version && !result.peers && !result.tasks || result.version && older(result.version, MIN_AHUB) ? "unavailable_version" : missing.length ? "partial" : "running";
   return result;
 }
 export function aged(reading: Reading, now: number): Reading {
@@ -86,12 +94,39 @@ export function aged(reading: Reading, now: number): Reading {
 export const consoleCommand = (root: string): string => `ahub --project '${root.replaceAll("'", "'\\''")}' console`;
 /** Fixed marks from the fraction: `!` from 0.70, `!!` from 0.90. Text, never colour alone. */
 export const contextText = (used: number, mark?: "!" | "!!"): string => `ctx ${used}%${mark ? ` ${mark}` : ""}`;
-export function lines(reading: Reading, now: number): string[] {
+/** The fix for a state, on a line of its own; absent where nothing is to be done. */
+export const FIXES: Partial<Record<State, string>> = {
+  stale: "/hub refresh", unknown: "/hub refresh", timeout: "/hub refresh", nonzero: "/hub refresh", unrecognized: "/hub refresh", oversized: "/hub refresh",
+  offline: "In a terminal: ahub up", missing_cli: "Install agent-hub 0.37.0 or later so that the ahub executable is on PATH.",
+  unavailable_version: "Upgrade agent-hub to 0.37.0 or later, then /hub refresh.", binding: "Start a new Claude Code session in the project folder.",
+};
+export const ONBOARDING = [
+  "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",
+  "Set it up in a terminal (https://github.com/STAIxBWLB/ahub-claude#readme), start it with ahub up, then /hub refresh.",
+];
+export type Row = { text: string; tone?: "warning" | "dim" | "heading" };
+const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", "="], ["Offline", "x"], ["Unknown", "?"]] as const;
+const groupOf = (p: Peer, permissionPeer?: string): number => (p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer ? 0
+  : p.state === "busy" ? 1 : p.state === "idle" ? 2 : p.state === "paused" ? 3 : p.state === "offline" ? 4 : 5;
+const peerText = (p: Peer, glyph: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}`;
+/** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint. */
+export function paneRows(reading: Reading, now: number): Row[] {
   const view = aged(reading, now);
-  // Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
-  const fresh = ["running", "partial"].includes(view.state);
-  return [`agent-hub: ${view.state}`, SENTENCES[view.state], ...(view.version ? [`Version: ${view.version}`] : []),
-    ...(view.peers ?? []).map(p => `${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}`),
-    ...(view.tasks ?? []).map(t => `${t.state}: ${t.count}`),
-    ...(view.missing?.length ? [`Unavailable: ${[...new Set(view.missing)].join(", ")}`] : [])];
+  const age = view.fetchedAt !== undefined && Number.isFinite(now) && now >= view.fetchedAt ? ` · read ${Math.round((now - view.fetchedAt) / 1000)}s ago` : "";
+  const rows: Row[] = [{ text: `agent-hub ${view.version ?? "version unknown"} · ${view.state}${age}`, tone: "heading" }, { text: SENTENCES[view.state] }];
+  const fix = FIXES[view.state];
+  if (fix) rows.push({ text: fix, tone: "warning" });
+  if (view.state === "offline" || view.state === "missing_cli") rows.push(...ONBOARDING.map(text => ({ text, tone: "dim" as const })));
+  const permissionPeer = view.permission?.peer;
+  GROUPS.forEach(([title, glyph], index) => {
+    const peers = (view.peers ?? []).filter(p => groupOf(p, permissionPeer) === index);
+    const permission = index === 0 && view.permission && !peers.some(p => p.id === permissionPeer) ? [{ text: `${glyph} Permission request awaits you.`, tone: "warning" as const }] : [];
+    if (!peers.length && !permission.length) return;
+    rows.push({ text: title, tone: "heading" }, ...permission, ...peers.map(p => ({ text: peerText(p, glyph), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
+  });
+  if (view.tasks?.length) rows.push({ text: `Tasks: ${view.tasks.map(t => `${t.state} ${t.count}`).join(", ")}` });
+  if (view.missing?.length) rows.push({ text: `Unavailable: ${[...new Set(view.missing)].join(", ")}`, tone: "dim" });
+  rows.push({ text: "Keys: r refresh, c console command, h help. /hub help says what this pane never does.", tone: "dim" });
+  return rows;
 }
+export const lines = (reading: Reading, now: number): string[] => paneRows(reading, now).map(row => row.text);

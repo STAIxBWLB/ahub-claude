@@ -10,7 +10,7 @@ const ROOT = join(import.meta.dir, "..");
 const contract = JSON.parse(readFileSync(join(ROOT, "contract/companion-cli-v1.json"), "utf8"));
 const read = (rel: string) => readFileSync(join(ROOT, rel), "utf8");
 const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\s\/\/ .*$/gm, "");
-const status = code(read("hooks/status.ts")), attention = code(read("hooks/attention.ts")), controller = code(read("hooks/controller.ts")), register = code(read("hooks/register.tsx"));
+const status = code(read("hooks/status.ts")), attention = code(read("hooks/attention.ts")), controller = code(read("hooks/controller.ts")), register = code(read("hooks/register.tsx")), doctor = code(read("hooks/doctor.ts"));
 
 test("the contract copy is the version this companion was written against", () => {
   expect(contract.contract).toBe("companion-cli");
@@ -33,9 +33,9 @@ test("every ahub command the companion runs or types is a listed argv form", () 
   expect(status).toContain("ahub --project '${root.replaceAll(\"'\", \"'\\\\''\")}' console");
   expect(listed(["--project", "<id|root>", "console"])).toBe(true);
   // no other ahub subcommand is run or typed: the only command words in the shipped code are status and console
-  const words = [...(status + controller + register + attention).matchAll(/\bahub (?!up\b|executable\b|read\b|output\b)(--project|\w+)/g)].map(m => m[1]);
+  const words = [...(status + controller + register + attention + doctor).matchAll(/\bahub (?!up\b|executable\b|read\b|output\b)(--project|\w+)/g)].map(m => m[1]);
   expect(new Set(words)).toEqual(new Set(["--project"]));
-  expect(status + controller + register + attention).not.toMatch(/\bahub (board|projects|ui)\b|"projects"|"board"/);
+  expect(status + controller + register + attention + doctor).not.toMatch(/\bahub (board|projects|ui)\b|"projects"|"board"/);
 });
 
 test("the no-hub stderr prefix and exit code the controller relies on are the contract's", () => {

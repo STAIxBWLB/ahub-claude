@@ -5,7 +5,7 @@ import { FakeClaudeCompanionCli } from "./fakes/claude-code-companion-cli.ts";
 const root = "/fixture/a b'; $(touch should-not-run)";
 const binding = { root, projectId: "p_fixture" };
 const registration = [{ root, id: binding.projectId }];
-const status = { cwd: root, projectId: binding.projectId, version: "0.35.0", peers: { claude: { state: "idle", queued: 2, attached: true, needsReview: 1, doing: "PRIVATE" } }, tasks: { in_review: 1 }, detail: "PRIVATE" };
+const status = { cwd: root, projectId: binding.projectId, version: "0.37.0", peers: { claude: { state: "idle", queued: 2, attached: true, needsReview: 1, doing: "PRIVATE" } }, tasks: { in_review: 1 }, detail: "PRIVATE" };
 const response = (value: unknown) => ({ stdout: JSON.stringify(value), exitCode: 0 });
 const completeRead = (): Response[] => [response(status)];
 function harness(script: Response[] = completeRead()) {
@@ -185,7 +185,7 @@ test("declared registration on a fake host: pane, pass-through events, no hidden
   Object.defineProperty(globalThis, "h", { configurable: true, value: (type: unknown, props: unknown, ...children: unknown[]) => ({ type, props, children }) });
   try {
     const tree = await invoke("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub" });
-    expect(JSON.stringify(tree)).toContain("agent-hub: partial"); expect(JSON.stringify(tree)).not.toContain("PRIVATE");
+    expect(JSON.stringify(tree)).toContain("agent-hub 0.37.0 · partial"); expect(JSON.stringify(tree)).not.toContain("PRIVATE");
   } finally { if (previousH) Object.defineProperty(globalThis, "h", previousH); else Reflect.deleteProperty(globalThis, "h"); }
   await invoke("command.run", { args: "", origin: { kind: "composer" } }); expect(open).toBe(true);
   await invoke("session.end", { reason: "exit" });
@@ -302,14 +302,14 @@ test("status-only read set never requests realistic oversized board or global pr
 });
 describe("#8 per-peer context occupancy", () => {
   const withContext = (context: unknown) => ({ ...status, peers: { claude: { ...status.peers.claude, ...(context === undefined ? {} : { context }) } } });
-  const peerLine = (reading: Reading) => lines(reading, reading.fetchedAt!).find(line => line.startsWith("claude: "))!;
+  const peerLine = (reading: Reading) => lines(reading, reading.fetchedAt!).find(line => /^\S claude: /.test(line))!;
   test("a fresh reading renders a whole percent with ! from 70% and !! from 90% (AC1)", () => {
     for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
       const reading = projectReading(withContext({ used, freshness: "fresh" }), binding, 100);
       expect(reading.peers![0]!.contextUsed).toBe(Number(/ctx (\d+)%/.exec(text)![1]));
       expect(peerLine(reading)).toContain(text);
     }
-    expect(peerLine(projectReading(withContext({ used: 0.74, freshness: "fresh" }), binding, 100))).toBe("claude: idle; queue 2; ctx 74% !; attached true; held 1");
+    expect(peerLine(projectReading(withContext({ used: 0.74, freshness: "fresh" }), binding, 100))).toBe("> claude: idle; queue 2; ctx 74% !; attached true; held 1");
   });
   test("stale, unknown, null, out-of-range, non-object and absent readings show nothing and leave the state alone (AC2)", () => {
     const baseline = projectReading(withContext(undefined), binding, 100);

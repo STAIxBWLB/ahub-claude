@@ -28,7 +28,8 @@ export function lex(input: string): Token[] {
   const operandEnds = () => {
     const prev = out.at(-1)?.text, before = out.at(-2)?.text ?? "";
     // A "!" right after an operand is TypeScript's non-null assertion (x! / y); a keyword after a dot is a name (x.await).
-    if (prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C") return true;
+    // (A keyword-named property, x.await!, is an operand too.)
+    if (prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && (!REGEX_AFTER.has(before) || out.at(-3)?.text === ".") && before !== ")C") return true;
     if (prev === undefined || prev === ")C" || prev === "+" || prev === "-") return false;
     if (REGEX_AFTER.has(prev)) return before === ".";
     return /^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d|\/R\/)/u.test(prev);

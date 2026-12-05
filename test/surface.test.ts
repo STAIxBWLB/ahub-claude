@@ -66,6 +66,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask)(?![^ ])`, "timer"],
     // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
     [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
+    [String.raw`(?<![^ ])(?<!\. )(?:WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel)(?![^ ])`, "fetch("],
     // Node's process global (process.env, process.exit): only the host's $.process, after a dot, is allowed.
     [String.raw`(?<![^ ])(?<!\. )process(?![^ ])`, "global or dynamic access"],
     [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch(?![^ ])`, "fetch("],
@@ -142,9 +143,15 @@ export function forbidden(sources: Map<string, string>): string[] {
       return call || declared ? [] : [report(token.line, "port access not canonical")];
     });
     // A hook matcher is a flat object: nested braces would hide a change from the ledger line.
+    // A matcher value is a string literal or a const string declared plainly in the same file (const X = "..."), so the
+    // ledger line spells the value the host matches.
+    const constants = new Set(tokens.flatMap((token, i) => tokens[i - 1]?.text === "const" && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
+      && (tokens[i + 3]?.text === ";" || tokens[i + 3]?.text === "as" && tokens[i + 4]?.text === "const") ? [token.text] : []));
     const matchers = [...text.matchAll(/(?<![^ ])(?<!\. )on \( "[\w.]+" , \{/g)].flatMap(m => {
       const rest = text.slice(m.index + m[0].length), close = rest.indexOf("}"), open = rest.indexOf("{");
-      return open >= 0 && open < close ? [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")] : [];
+      if (open >= 0 && open < close) return [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")];
+      const unresolved = [...rest.slice(0, close).matchAll(/: ([A-Za-z_$][\w$]*)(?= ?[,}]| ?$)/g)].some(v => !constants.has(v[1]!));
+      return unresolved ? [report(tokenAt(tokens, starts, m.index).line, "hook matcher value not resolved")] : [];
     });
     const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
     // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
@@ -220,7 +227,10 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "setTimeout"], ["const t = <Text>a /* b {setTimeout(() => {}, 1)} */</Text>;", "setTimeout"],
     ['const t = <Text>"a {setTimeout(() => {}, 1)} b"</Text>;', "setTimeout"], ["const u = 'open;", "unterminated string"],
     ['const v = <Box><Text>x</Text>{setInterval(() => {}, 1)}</Box>;', "setInterval"],
-    ["const id = <T,>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const id = <T extends string>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const z = <Q", "unclosed JSX"]] as const) {
+    ["const id = <T,>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const id = <T extends string>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const z = <Q", "unclosed JSX"],
+    ["const o = { await: 4 }; const q = o.await! / 2; setTimeout(() => {}, 1);", "setTimeout"],
+    ['const ID: string = "x"; on("ui.render", { component: "Pane", requestId: ID }, async () => {});', "hook matcher value not resolved"],
+    ['const ws = new WebSocket("ws://x");', "fetch("]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

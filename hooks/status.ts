@@ -50,8 +50,9 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       if (typeof peer.paused === "string" && peer.paused.startsWith("budget: ")) row.budgetPaused = true;
       else if (peer.paused !== "manual") missing.push("peer budget pause");
       // Optional by contract (ahub 0.40.0): only a fresh fraction is shown; anything else adds nothing and is not "partial".
+      // Floored, so the marks on the shown percent match the fraction: 0.699 is 69% (no mark), 0.70 is 70% (!). The epsilon absorbs 0.29 * 100 = 28.999...
       const context = object(peer.context) ? peer.context : undefined;
-      if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) row.contextUsed = Math.round(context.used * 100);
+      if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) row.contextUsed = Math.floor(context.used * 100 + 1e-9);
       return row;
     });
   } else missing.push("peers");

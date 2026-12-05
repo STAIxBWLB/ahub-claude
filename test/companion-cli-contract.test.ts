@@ -56,6 +56,8 @@ test("every status field the reader touches is a listed path, and the closed set
     "projectId", "tasks", "version",
   ]);
   for (const path of touched) expect(contract.status[path], `${path} is not a listed status path`).toBeDefined();
+  // The scans above read dot access only, so a bracket read of ahub output (`raw["x"]`, `peer?.["x"]`, `context[key]`) is refused outright.
+  expect(status).not.toMatch(/\b(?:raw|peer|context|first|needs)\??\.?\s*\[/);
   // closed sets: peer states and task states in the reader are the contract's lists
   const quoted = (source: string) => [...source.matchAll(/"([a-z_]+)"/g)].map(m => m[1]!);
   const peerStates = /\[("idle"[^\]]*)\]\.includes\(String\(peer\.state\)\)/.exec(status)?.[1];

@@ -41,9 +41,17 @@ describe("Claude companion closed projections", () => {
     await h.controller.refresh(); h.tick(1001); await h.controller.refresh();
     expect(h.cli.calls).toHaveLength(2); expect(h.published.at(-1)).toEqual({ state: "binding" });
   });
+  test("attached is emitted only as false: absent reads as attached, false as detached, anything else as missing (#19)", () => {
+    const peer = (extra: object) => projectReading({ ...status, peers: { claude: { state: "idle", queued: 0, ...extra } } }, binding, 100);
+    const absent = peer({});
+    expect(absent.peers?.[0]?.attached).toBe(true); expect(absent.missing?.filter(gap => gap.startsWith("peer."))).toEqual([]);
+    expect(peer({ attached: false }).peers?.[0]?.attached).toBe(false);
+    const odd = peer({ attached: "yes" });
+    expect(odd.peers?.[0]?.attached).toBeUndefined(); expect(odd.missing).toContain("peer.attached");
+  });
   test("partial, unknown, stale and old version are distinct; absent is never zero", async () => {
     const partial = projectReading({ ...status, peers: { claude: { state: "new" } } }, binding, 100);
-    expect(partial.state).toBe("partial"); expect(partial.peers).toEqual([{ id: "claude", state: "unknown", needsReview: 0 }]); // needsReview is omitted when zero (contract)
+    expect(partial.state).toBe("partial"); expect(partial.peers).toEqual([{ id: "claude", state: "unknown", attached: true, needsReview: 0 }]); // needsReview is omitted when zero, attached when true (contract)
     expect(lines(partial, 101).join("\n")).toContain("queue unknown");
     expect(aged(partial, 60101).state).toBe("stale"); expect(aged(partial, 99).state).toBe("unknown");
     expect(aged({ state: "running", fetchedAt: 100 }, 101).state).toBe("running");

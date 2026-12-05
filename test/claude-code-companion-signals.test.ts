@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { attentionFacts } from "../hooks/attention.ts";
+import { attentionFacts, attentionLines } from "../hooks/attention.ts";
 import { register } from "../hooks/register.tsx";
 import { diffAttention, signalSettings, statusSummary } from "../hooks/signals.ts";
 import type { Reading } from "../hooks/status.ts";
@@ -25,18 +25,19 @@ test("settings default to off and summaries require fresh readings", () => {
 test("notification edges reuse the attention band facts and their exact command", () => {
   const current = attentionFacts(reading, root, 100);
   expect([...current.keys()]).toEqual(["held:codex", "budget:codex", "permission"]);
-  expect([...current.values()].every(text => text.endsWith(`Terminal: ahub --project '${root}' console`))).toBe(true);
+  expect(attentionLines(reading, root, 100).every(text => text.endsWith(`Terminal: ahub --project '${root}' console`))).toBe(true);
   expect(diffAttention(new Set(current.keys()), current)).toEqual({ raised: [], cleared: [] });
   expect(diffAttention(new Set(current.keys()), attentionFacts(reading, root, 500)).cleared).toEqual(["permission"]);
 });
 
-function fixture(options: Record<string, string>) {
+function fixture(options: Record<string, string>, send: () => boolean | Promise<boolean> = () => true) {
   type Handler = (host: any, event: any, next: (event: any) => any) => any;
   const hooks = new Map<string, Handler>();
   register(((name: string, matcher: any, handler?: Handler) => {
     hooks.set(matcher?.component ?? name, handler ?? matcher);
   }) as Parameters<typeof register>[0], options);
   const argv: string[][] = [], statuses: (string | undefined)[] = [], raised: string[] = [], cleared: string[] = [];
+  const messages: string[] = [];
   let value: Reading | undefined;
   let payload: unknown = { cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "idle", attached: true, needsReview: 1 } }, tasks: { in_review: 1 } };
   const host = {
@@ -51,13 +52,13 @@ function fixture(options: Record<string, string>) {
     ui: {
       panes: async () => [{ id: "agent-hub", isPlaced: false }],
       status: async (text: string | undefined) => { statuses.push(text); },
-      notify: async (_text: string, { key }: { key: string }) => { raised.push(key); },
+      notify: async (text: string, { key }: { key: string }) => { raised.push(key); messages.push(text); return { isSent: await send() }; },
       cancelNotify: async (key: string) => { cleared.push(key); },
     },
   };
   return {
     invoke: (name: string, event: unknown = {}) => hooks.get(name)!(host, event, () => undefined),
-    argv, statuses, raised, cleared,
+    argv, statuses, raised, cleared, messages,
     reading: () => value,
     replace: (next: unknown) => { payload = next; },
     age: () => { if (value?.fetchedAt !== undefined) value.fetchedAt -= 61000; },
@@ -117,4 +118,45 @@ test("doctor reports settings without exposing the executable path and preserves
     expect(text).not.toContain(enabled.ahubPath);
     expect(host.argv).toHaveLength(1);
   }
+});
+
+test("notification text has no project folder and clear or exit cancels sent keys", async () => {
+  for (const reason of ["clear", "exit"]) {
+    const host = fixture(enabled);
+    await host.invoke("session.start");
+    expect(host.messages).toEqual(["Held deliveries need review. Run /hub console."]);
+    expect(host.messages[0]).not.toContain(root);
+    await host.invoke("session.end", { reason });
+    expect(host.cleared).toEqual(["held:codex"]);
+  }
+});
+
+test("a notification sent during session exit is cancelled when the send completes", async () => {
+  let finish!: (sent: boolean) => void;
+  let entered!: () => void;
+  const enteredSend = new Promise<void>(resolve => { entered = resolve; });
+  const result = new Promise<boolean>(resolve => { finish = resolve; });
+  const host = fixture(enabled, () => { entered(); return result; });
+  const starting = host.invoke("session.start");
+  await enteredSend;
+  await host.invoke("session.end", { reason: "exit" });
+  finish(true);
+  await starting;
+  expect(host.cleared).toEqual(["held:codex"]);
+});
+
+test("an unsent notification is retried on the next fresh reading", async () => {
+  const originalNow = Date.now;
+  let now = 100000, attempts = 0;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => ++attempts > 1);
+    await host.invoke("session.start");
+    now += 1000;
+    await host.invoke("turn.complete");
+    expect(host.raised).toEqual(["held:codex", "held:codex"]);
+    now += 1000;
+    await host.invoke("turn.complete");
+    expect(host.raised).toHaveLength(2);
+  } finally { Date.now = originalNow; }
 });

@@ -62,7 +62,7 @@ async function fakeCore(enabled: boolean, options: Record<string, string> = {}) 
     },
     ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden,
       status: async (text: string | undefined) => { statuses.push(text); },
-      notify: async (text: string, { key }: { key: string }) => { notifications.push({ text, key }); },
+      notify: async (text: string, { key }: { key: string }) => { notifications.push({ text, key }); return { isSent: true }; },
       cancelNotify: async (key: string) => { cancellations.push(key); }, },
     store: new Proxy({}, { get: forbidden }), settings: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }),
     model: new Proxy({}, { get: forbidden }), prompt: new Proxy({}, { get: forbidden }), tool: new Proxy({}, { get: forbidden }),

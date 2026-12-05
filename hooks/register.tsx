@@ -3,7 +3,7 @@ import { attentionFacts, attentionLines } from "./attention.ts";
 import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
-import { diffAttention, freshReading, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
+import { diffAttention, freshReading, notificationText, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
 import { CompanionError, LIMITS, paneRows, type Reading } from "./status.ts";
 
 const PANE = "agent-hub";
@@ -50,9 +50,14 @@ async function publishSignals($: EngineInterface, settings: SignalSettings, sign
     if (!live()) return;
     try { await $.ui.cancelNotify(key); if (live()) signals.notified.delete(key); } catch { /* Retry on a later fresh reading. */ }
   }
-  for (const [key, text] of raised) {
+  for (const [key] of raised) {
     if (!live()) return;
-    try { await $.ui.notify(text, { title: "agent-hub", key }); if (live()) signals.notified.add(key); } catch { /* Retry on a later fresh reading. */ }
+    try {
+      const result = await $.ui.notify(notificationText(key), { title: "agent-hub", key });
+      if (!result?.isSent) continue;
+      if (live()) signals.notified.add(key);
+      else await $.ui.cancelNotify(key);
+    } catch { /* Retry on a later fresh reading. */ }
   }
 }
 
@@ -147,6 +152,9 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
+    for (const key of signals.notified) {
+      try { await $.ui.cancelNotify(key); } catch { /* Continue clearing this session's other keys. */ }
+    }
     signals.notified.clear();
     await setStatus($, settings, signals, undefined);
     try {

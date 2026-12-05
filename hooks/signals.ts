@@ -37,3 +37,10 @@ export function diffAttention(previous: ReadonlySet<string>, current: ReadonlyMa
     cleared: [...previous].filter(key => !current.has(key)),
   };
 }
+
+/** Notification hooks can forward this text, so use fixed messages without project or peer metadata. */
+export function notificationText(key: string): string {
+  if (key.startsWith("held:")) return "Held deliveries need review. Run /hub console.";
+  if (key.startsWith("budget:")) return "A peer is paused for budget. Run /hub console.";
+  return "A permission request awaits you. Run /hub console.";
+}

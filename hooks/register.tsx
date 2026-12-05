@@ -1,6 +1,6 @@
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { attentionFacts, attentionLines } from "./attention.ts";
-import { activityLines, activityOf, closeRow, EMPTY, openRow, type Activity } from "./activity.ts";
+import { activityLines, closeRow, EMPTY, openRow, type Activity } from "./activity.ts";
 import { compactHubToolRow, compactId, compactIds, hubToolMeta, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
@@ -14,13 +14,14 @@ const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 /** Rows (#9): one member of the `activity` family per plugin copy and conversation. The copy keeps its rows in memory
  * and writes them whole to its own member, one write at a time, never reading a member back: no older copy (before a
  * reload) and no retired conversation (before /clear) ever writes the member the pane reads. */
-type ActivityLog = { id: string; value: Activity; writing?: Promise<void>; dirty?: boolean; retired?: true };
+type ActivityLog = { id: string; value: Activity; writing?: Promise<void>; dirty?: boolean; unwritten?: boolean; retired?: true };
 const freshLog = (copy: string, epoch: number): ActivityLog => ({ id: `${copy}.${epoch}`, value: EMPTY });
 /** Applies `change` in memory and writes the whole list. A retired log takes no change. */
 function changeActivity($: EngineInterface, log: ActivityLog, change: (activity: Activity) => Activity): Promise<void> {
   if (log.retired) return Promise.resolve();
   const after = change(log.value);
-  if (after === log.value) return Promise.resolve();
+  // An unchanged list is written again only while the last write failed, so a later change retries it.
+  if (after === log.value && !log.unwritten) return Promise.resolve();
   log.value = after;
   return flushActivity($, log);
 }
@@ -38,7 +39,7 @@ function flushActivity($: EngineInterface, log: ActivityLog): Promise<void> {
     try {
       do {
         log.dirty = false;
-        try { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); } catch { /* The next change writes the whole list again. */ }
+        try { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); log.unwritten = false; } catch { log.unwritten = true; /* The next change writes the whole list again. */ }
       } while (log.dirty);
     } finally { log.writing = undefined; settle(); }
   })();
@@ -428,9 +429,11 @@ export const register: Register = (on, options) => {
     // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was. A draw that began
     // before a /clear reads the retired conversation's moment, so it shows no rows.
     if (activityOn) try {
-      // The current conversation's member only; a draw that began before /clear shows no rows.
-      const log = activityLog, held = await $.state.get({ plugin: "agent-hub-companion", key: "activity", id: log.id });
-      if (log === activityLog) activity = activityLines(activityOf(held.value), Date.now());
+      // The rows come from this copy's own record in memory, for the current conversation as the draw ends. The read
+      // only subscribes the draw to the current member (its writes redraw the pane) and is not awaited, so a stalled
+      // or failing read never holds or breaks the rest of the pane.
+      $.state.get({ plugin: "agent-hub-companion", key: "activity", id: activityLog.id }).catch(() => { /* The next write redraws. */ });
+      activity = activityLines(activityLog.value, Date.now());
     } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.

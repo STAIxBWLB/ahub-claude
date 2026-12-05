@@ -273,10 +273,11 @@ test("a pane draw that began before /clear shows none of the retired conversatio
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
   await host.call("hub_send", 950);
   let release!: () => void;
-  host.holdActivity(new Promise<void>(resolve => { release = resolve; }));
+  // The draw is held on its reading read, the one read it awaits, while /clear runs.
+  host.holdRead("reading", new Promise<void>(resolve => { release = resolve; }));
   const drawing = host.pane();
   await new Promise(resolve => setTimeout(resolve, 0));
-  host.holdActivity(undefined);
+  host.holdRead("reading", undefined);
   await host.dispatch("session.end", { reason: "clear" });
   release();
   expect((await drawing).join("\n")).not.toContain("hub_send");
@@ -419,4 +420,25 @@ test("/clear redraws a drawn pane at once, though the retired member's empty wri
   await host.dispatch("session.end", { reason: "clear" });
   expect(host.invalidations).toEqual(["ui.render"]);
   expect((await host.pane()).join("\n")).not.toContain("hub_send");
+});
+
+test("a composer reset whose write failed is retried by the next prompt", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1800, () => ({ result: "x", text: "x", ref: "r", isError: true }));
+  const prompt = { origin: { kind: "composer" }, text: "hi" };
+  host.fail(true);
+  await host.dispatch("prompt.submit", prompt, () => ({})); await host.settle();
+  host.fail(false);
+  await host.dispatch("prompt.submit", prompt, () => ({})); await host.settle();
+  expect(host.activity().errors).toBe(0);
+});
+
+test("an activity read that never settles holds no part of the pane", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1900, () => ({ result: "ok", text: "ok", ref: "r" }));
+  host.holdActivity(new Promise<void>(() => {}));
+  const pane = (await host.pane()).join("\n");
+  expect(pane).toContain("Keys:"); expect(pane).toContain("hub_send");
 });

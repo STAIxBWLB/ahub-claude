@@ -59,7 +59,7 @@ export const derivedSurface = (sources: Map<string, string>): string[] => [...su
 export function forbidden(sources: Map<string, string>): string[] {
   // Timer and network names are refused wherever they appear as code, called or merely referenced.
   const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval(?![^ ])`, "setInterval"], [String.raw`(?<![^ ])setTimeout(?![^ ])`, "setTimeout"],
-    [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask)(?![^ ])`, "timer"],
+    [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics)(?![^ ])`, "timer"],
     // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
     [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
     [String.raw`(?<![^ ])(?<!\. )(?:WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel)(?![^ ])`, "fetch("],
@@ -94,7 +94,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     // A slash the lexer misreads as a regex (x.of / y) would hide the code up to the next slash, so a regex body that
     // holds a forbidden name, a $ access or a hook registration is refused. No regex in hooks/ needs one.
     const swallowed = tokens.flatMap(token => token.regex !== undefined
-      && /(?<![\w$])(?:setTimeout|setInterval|setImmediate|queueMicrotask|fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel|globalThis|window|Bun|Reflect|eval|Function|require|process|import)(?![\w$])|\$\s*[.[]|(?<![\w$.])on\s*\(/.test(token.regex)
+      && /(?<![\w$])(?:setTimeout|setInterval|setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics|fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel|globalThis|window|Bun|Reflect|eval|Function|require|process|import)(?![\w$])|\$\s*[.[]|(?<![\w$.])on\s*\(/.test(token.regex)
       ? [report(token.line, "regex holding code")] : []);
     // A backslash in code is an escaped identifier (set\u0054imeout), which the scan does not decode: refused.
     const escapedNames = tokens.flatMap(token => token.text === "\\" ? [report(token.line, "escaped identifier")] : []);
@@ -122,8 +122,8 @@ export function forbidden(sources: Map<string, string>): string[] {
       const t = (k: number) => tokens[i + k]?.text ?? "";
       if (t(-1) === "=" && t(1) === "=>") return [];
       // A direct call names its event as a plain string, then writes its matcher (if any) and its handler inline, so a
-      // matcher change shows in the ledger: on("event", { ... }, handler) or on("event", handler).
-      const inline = (k: number) => t(k) === "async" || t(k) === "(";
+      // matcher change shows in the ledger: on("event", { ... }, async (...) => ...) or on("event", async (...) => ...).
+      const inline = (k: number) => t(k) === "async" && t(k + 1) === "(";
       return t(1) === "(" && (inline(4) || t(4) === "{") ? [] : [report(token.line, "hook registration not canonical")];
     });
     // A state reference name is used only where it is declared and as the whole first argument of $.state.<member>(.
@@ -236,7 +236,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not a string"],
     ['import { x } from "./../helper.ts";', "import outside hooks/"],
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
-    ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"]] as const) {
+    ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"],
+    ["const signal = AbortSignal.timeout(1000);", "timer"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

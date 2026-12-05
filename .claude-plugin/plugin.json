@@ -1,6 +1,6 @@
 {
   "name": "agent-hub-companion",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Read-only agent-hub pane for Claude Code: peers grouped by what needs you, an attention line above the prompt, compact hub tool rows and /hub doctor.",
   "types": "./types/index.d.ts",
   "license": "MIT",

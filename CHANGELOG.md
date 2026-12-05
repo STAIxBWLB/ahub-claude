@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+New in 0.2.0: the pane groups peers by what needs you and takes `r` and `h` keys; `/hub doctor` and `/hub help`; opt-in status line, attention notifications and hub call rows; context occupancy per peer; host types re-pinned to Claude Code 2.1.337 and the CLI contract re-copied from ahub 0.52.0.
 
 - A missing `ahub` executable (or a missing `ahubPath` target) now reads as not found on the real host, which rejects with the cause only in its message; it read as unknown, so `/hub doctor` gave the generic refresh advice instead of the missing-CLI or `ahubPath` fix (#30).
 - Receipt legs follow the #4 R5 terminal dry run on Claude Code 2.1.337: compact hub rows are no longer a terminal leg (the terminal collapses MCP calls, so they are not drawn; README Known limitations says so) and stay a leg elsewhere; `doctor` requires only the outcomes the dry run produced; the notifications leg claims the send to the host, not its display, and cancel is covered by fixtures only.

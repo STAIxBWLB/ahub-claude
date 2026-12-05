@@ -54,7 +54,8 @@ export function openRow(activity: Activity, meta: HubToolMeta, id: string, now: 
 
 export function closeRow(activity: Activity, id: string, state: Exclude<HubToolState, "running">, now: number): Activity {
   const index = activity.rows.findIndex(row => row.id === id && row.state === "running");
-  if (index < 0) return activity;
+  // A row the 64-row running bound let go still counts its error, so a failure never disappears from the header.
+  if (index < 0) return state === "error" ? { rows: activity.rows, errors: activity.errors + 1 } : activity;
   const rows = [...activity.rows];
   // A closed row moves to the end: it is the newest finished call.
   const [row] = rows.splice(index, 1);

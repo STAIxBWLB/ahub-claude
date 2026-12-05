@@ -19,11 +19,11 @@ function texts(tree: any): string[] {
   if (!tree || typeof tree !== "object") return typeof tree === "string" ? [tree] : [];
   return [...(tree.type === "Text" ? tree.children.filter((c: unknown) => typeof c === "string") : []), ...(tree.children ?? []).flatMap((c: any) => Array.isArray(c) ? c.flatMap(texts) : texts(c))];
 }
-async function fake(options: Record<string, unknown>) {
+async function fake(options: Record<string, unknown>, shared?: Map<string, { value: any; version: number }>) {
   const hooks: Hook[] = [];
   const on = (name: string, matcher: any, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher } : {}), handler: handler ?? matcher });
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
-  const state = new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
+  const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
   let failState = false, activityGate: Promise<void> | undefined;
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}`;
   const forbidden = () => { throw new Error("forbidden host operation"); };
@@ -176,4 +176,33 @@ test("a fault reading the rows leaves the rest of the pane drawn", async () => {
   host.fail(true);
   const pane = await host.pane();
   expect(pane.join("\n")).toContain("Keys: r refresh");
+});
+
+test("rows stored while on are emptied when a reload turns them off, and /clear empties them while off", async () => {
+  elements();
+  const on = await fake({ activityRows: "on" }); await on.dispatch("session.start", {});
+  await on.call("hub_send", 300, () => ({ result: "x", text: "x", ref: "r", isError: true }));
+  expect(on.activity().rows).toHaveLength(1);
+  // A reload is a new activation over the same session state.
+  const off = await fake({ activityRows: "off" }, on.state); await off.dispatch("session.start", {});
+  expect(on.activity()).toEqual({ rows: [], errors: 0 });
+  on.state.set("agent-hub-companion.activity", { value: { rows: [{ tool: "hub_send", id: "x", state: "returned", startedAt: 1, endedAt: 2 }], errors: 1 }, version: 9 });
+  await off.dispatch("session.end", { reason: "clear" });
+  expect(on.activity()).toEqual({ rows: [], errors: 0 });
+});
+
+test("a call the running bound let go still counts its error", () => {
+  let a = EMPTY;
+  for (let i = 0; i < 65; i++) a = openRow(a, { tool: "hub_send", to: [`p${i}`] }, `run_${i}`, i);
+  a = closeRow(a, "run_0", "error", 100);
+  expect(a.errors).toBe(1);
+});
+
+test("an activity fault on /clear still clears expanded compact rows", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.state.set("agent-hub-companion.compactRows", { value: { expandedIds: ["toolu_1"] }, version: 1 });
+  host.fail(true);
+  await host.dispatch("session.end", { reason: "clear" });
+  expect(host.state.get("agent-hub-companion.compactRows")?.value).toEqual({ expandedIds: [] });
 });

@@ -32,6 +32,12 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
   return run;
 }
 
+/** With activityRows off, rows an earlier activation stored (before a reload or /clear) are emptied, never shown later. */
+async function retireActivity($: EngineInterface): Promise<void> {
+  const held = activityOf((await $.state.get(ACTIVITY)).value);
+  if (held.rows.length || held.errors) await $.state.set(ACTIVITY, { rows: [], errors: 0 });
+}
+
 async function realRoot($: EngineInterface) {
   const spelling = await $.session.root();
   const stat = await $.fs.stat(spelling, { resolve: true });
@@ -279,6 +285,7 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     controller ??= createController($, selected, settings, signals);
     try { await claimSignals($, settings, signals); } catch { /* Unclaimed signals still work; only reload fencing is lost. */ }
+    if (!activityOn) try { await retireActivity($); } catch { /* Optional rows cannot replace the start. */ }
     const { value: held } = await $.state.get(READING);
     if (held === undefined || !freshReading(held, Date.now())) await controller.event("session.start");
     else {
@@ -335,15 +342,19 @@ export const register: Register = (on, options) => {
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
       if (activityOn) await changeActivity($, activityQueue, uiEpoch, () => ({ rows: [], errors: 0 }));
+      else await retireActivity($);
+    } catch { /* Optional rows cannot replace the session end, nor the compact cleanup below. */ }
+    try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
     } catch { /* UI cleanup cannot replace the session end. */ }
     return next(e);
   });
   if (activityOn) on("prompt.submit", async ($, e, next) => {
-    // The error count stands until the person's next composer prompt; the prompt itself passes untouched.
+    // The error count stands until the person's next composer prompt. The reset is not awaited: the prompt passes
+    // untouched and undelayed, so this hook observes a submission and never intercepts one.
     if (e.origin.kind === "composer") {
-      try { await changeActivity($, activityQueue, uiEpoch, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity); } catch { /* Display state cannot replace a prompt. */ }
+      changeActivity($, activityQueue, uiEpoch, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity).catch(() => { /* Display state cannot replace a prompt. */ });
     }
     return next(e);
   });

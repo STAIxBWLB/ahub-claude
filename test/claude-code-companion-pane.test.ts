@@ -141,6 +141,17 @@ describe("R3 /hub doctor and /hub help", () => {
     const text = await Promise.race([doctor, new Promise<string>(resolve => setTimeout(() => resolve("waited for the queued read"), 200))]);
     expect(text).toContain("Hub: running.");
   });
+  test("a doctor that starts its own read does not wait for a refresh an event queues behind it", async () => {
+    let clock = 10000, release!: (value: Response) => void;
+    const calls: number[] = [];
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: () => { calls.push(clock); return calls.length === 1 ? new Promise<Response>(resolve => { release = resolve; }) : new Promise<Response>(() => {}); } });
+    const doctor = controller.command("doctor", "composer", root);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    clock += 1200; void controller.event("turn.end"); release(ok(raw({})));
+    const text = await Promise.race([doctor, new Promise<string>(resolve => setTimeout(() => resolve("waited for the queued read"), 200))]);
+    expect(text).toContain("Hub: running."); expect(calls).toHaveLength(2);
+  });
   test("a stale reading drops the budget pause label with Needs you", () => {
     const reading = projectReading(raw({ budget: peer("paused", { paused: "budget: x" }) }), binding, 1000);
     expect(lines(reading, 1000).find(line => line.includes("budget:"))).toContain("budget pause");
@@ -177,7 +188,7 @@ describe("R3 /hub doctor and /hub help", () => {
   });
   test("/hub answers why an opened pane is not shown", async () => {
     const h = harness([ok(raw({}))], {}, () => "terminal narrower than 144 columns");
-    expect(await h.controller.command("", "composer", root)).toBe("Hub pane command received. The pane is not shown yet: terminal narrower than 144 columns");
+    expect(await h.controller.command("", "composer", root)).toBe("Hub pane command received. The pane is not shown yet: terminal narrower than 144 columns. Fix: widen the terminal to the width the reason names, or close another pane, then /hub.");
   });
 });
 

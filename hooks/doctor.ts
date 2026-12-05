@@ -19,6 +19,10 @@ export const HELP = [
 const reached = (r: Reading) => ["running", "partial", "stale", "unavailable_version"].includes(r.state);
 const version = /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/;
 
+/** The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface). */
+export const paneFix = (note: string): string => /^no-surface/.test(note) ? "attach a terminal or desktop session that shows panes, then /hub."
+  : /column/i.test(note) ? "widen the terminal to the width the reason names, or close another pane, then /hub."
+  : "run /hub to open it again; if it stays hidden, widen the terminal or use a terminal or desktop session that shows panes.";
 /** One line per check, each failing one with its fix. */
 export function doctorLines(r: Reading, facts: HostFacts): string[] {
   const out = ["Hub doctor:"];
@@ -35,11 +39,7 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
   out.push(!cc ? "Claude Code: version unknown. Check: claude --version in a terminal."
     : older(cc, DECLARED_CLAUDE_CODE) ? `Claude Code ${cc}: older than the declared types (${DECLARED_CLAUDE_CODE}); some views may not draw. Fix: claude update in a terminal.`
     : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);
-  // The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface).
-  const paneFix = !facts.paneNote ? "" : /^no-surface/.test(facts.paneNote) ? "attach a terminal or desktop session that shows panes, then /hub."
-    : /column/i.test(facts.paneNote) ? "widen the terminal to the width the reason names, or close another pane, then /hub."
-    : "run /hub to open it again; if it stays hidden, widen the terminal or use a terminal or desktop session that shows panes.";
-  out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: ${paneFix}` : "Pane: no placement problem reported.");
+  out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: ${paneFix(facts.paneNote)}` : "Pane: no placement problem reported.");
   if (facts.settings) out.push(`Settings: ${facts.settings.join(", ")}.`);
   return out;
 }

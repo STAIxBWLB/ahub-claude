@@ -1,4 +1,4 @@
-import { doctorLines, HELP, type HostFacts } from "./doctor.ts";
+import { doctorLines, HELP, paneFix, type HostFacts } from "./doctor.ts";
 import { CompanionError, LIMITS, consoleCommand, bindStatus, parse, projectReading, type Binding, type Reading } from "./status.ts";
 export type ReadCall = { executable: "ahub"; argv: readonly ["--project", string, "status", "--json"]; cwd: string; timeoutMs: number; maxOutputBytes: number };
 export type Response = { stdout: string; stderr?: string; exitCode: number | null; durationMs?: number };
@@ -43,11 +43,19 @@ export class CompanionController {
     // Doctor joins a current read in flight, or reuses a current reading under a second old (by when it arrived), or reads once.
     // A retired flight is not joined bare: refresh() marks it pending, so its finally runs the current read and doctor waits for that.
     const recent = this.lastGeneration === this.generation && this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
-    const joinable = this.flight && this.flightGeneration === this.generation ? this.flightRead : undefined;
-    if (argument === "doctor") await (joinable ?? (recent ? undefined : this.refresh()));
+    if (argument === "doctor" && !recent) {
+      // Start a read unless a current one is in flight (a retired one is marked pending, and its cleanup starts the current read).
+      if (!(this.flight && this.flightGeneration === this.generation)) void this.refresh();
+      // Wait for the read itself, never for a refresh an event queues behind it: at most the retired read, then the current one.
+      for (let hop = 0; hop < 2 && this.flightRead; hop++) {
+        const read = this.flightRead, generation = this.flightGeneration;
+        await read;
+        if (generation === this.generation) break;
+      }
+    }
     else if (argument === "" || argument === "refresh") await this.refresh();
     if (argument === "doctor") return doctorLines(this.lastGeneration === this.generation ? this.last : { state: "unknown" }, await this.ports.hostFacts?.() ?? {}).join("\n");
-    return note ? `${answer} The pane is not shown yet: ${note}` : answer;
+    return note ? `${answer} The pane is not shown yet: ${note}. Fix: ${paneFix(note)}` : answer;
   }
   event(kind: "session.start" | "turn.end" | "tool.done", toolName?: string): Promise<void> {
     if (kind === "tool.done" && !/^mcp__(?:agent-hub|plugin_agent-hub_agent-hub)__hub_[a-z_]+$/.test(toolName ?? "")) return Promise.resolve();

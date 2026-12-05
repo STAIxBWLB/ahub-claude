@@ -94,39 +94,44 @@ export function aged(reading: Reading, now: number): Reading {
 export const consoleCommand = (root: string): string => `ahub --project '${root.replaceAll("'", "'\\''")}' console`;
 /** Fixed marks from the fraction: `!` from 0.70, `!!` from 0.90. Text, never colour alone. */
 export const contextText = (used: number, mark?: "!" | "!!"): string => `ctx ${used}%${mark ? ` ${mark}` : ""}`;
+/** agent-hub's documented install and upgrade line (its README). Printed for the person to run; the companion never runs it. */
+export const UPGRADE = "bun add -g @staix/agent-hub@latest";
 /** The fix for a state, on a line of its own; absent where nothing is to be done. */
 export const FIXES: Partial<Record<State, string>> = {
   stale: "/hub refresh", unknown: "/hub refresh", timeout: "/hub refresh", nonzero: "/hub refresh", unrecognized: "/hub refresh", oversized: "/hub refresh",
-  offline: "In a terminal: ahub up", missing_cli: "Install agent-hub 0.37.0 or later so that the ahub executable is on PATH.",
-  unavailable_version: "Upgrade agent-hub to 0.37.0 or later, then /hub refresh.", binding: "Start a new Claude Code session in the project folder.",
+  offline: "In a terminal: ahub up", missing_cli: `In a terminal: ${UPGRADE}, so that the ahub executable is on PATH, then /hub refresh.`,
+  unavailable_version: `In a terminal: ${UPGRADE}, then /hub refresh.`, binding: "Start a new Claude Code session in the project folder.",
 };
 export const ONBOARDING = [
   "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",
-  "Set it up in a terminal (https://github.com/STAIxBWLB/ahub-claude#readme), start it with ahub up, then /hub refresh.",
+  "To set it up, in a terminal in this project: ahub init, then ahub up, then /hub refresh here. More: https://github.com/STAIxBWLB/ahub-claude#readme",
 ];
 export type Row = { text: string; tone?: "warning" | "dim" | "heading" };
 const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", "="], ["Offline", "x"], ["Unknown", "?"]] as const;
-const groupOf = (p: Peer, permissionPeer?: string): number => (p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer ? 0
+const groupOf = (p: Peer, fresh: boolean, permissionPeer?: string): number => fresh && ((p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer) ? 0
   : p.state === "busy" ? 1 : p.state === "idle" ? 2 : p.state === "paused" ? 3 : p.state === "offline" ? 4 : 5;
 const peerText = (p: Peer, glyph: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}`;
-/** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint. */
-export function paneRows(reading: Reading, now: number): Row[] {
+/** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint.
+ * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone. */
+export function paneRows(reading: Reading, now: number, root = ""): Row[] {
   const view = aged(reading, now);
+  const fresh = ["running", "partial"].includes(view.state);
   const age = view.fetchedAt !== undefined && Number.isFinite(now) && now >= view.fetchedAt ? ` · read ${Math.round((now - view.fetchedAt) / 1000)}s ago` : "";
   const rows: Row[] = [{ text: `agent-hub ${view.version ?? "version unknown"} · ${view.state}${age}`, tone: "heading" }, { text: SENTENCES[view.state] }];
   const fix = FIXES[view.state];
   if (fix) rows.push({ text: fix, tone: "warning" });
   if (view.state === "offline" || view.state === "missing_cli") rows.push(...ONBOARDING.map(text => ({ text, tone: "dim" as const })));
-  const permissionPeer = view.permission?.peer;
+  const permission = fresh && view.permission && Number.isFinite(now) && view.permission.until > now ? view.permission : undefined;
   GROUPS.forEach(([title, glyph], index) => {
-    const peers = (view.peers ?? []).filter(p => groupOf(p, permissionPeer) === index);
-    const permission = index === 0 && view.permission && !peers.some(p => p.id === permissionPeer) ? [{ text: `${glyph} Permission request awaits you.`, tone: "warning" as const }] : [];
-    if (!peers.length && !permission.length) return;
-    rows.push({ text: title, tone: "heading" }, ...permission, ...peers.map(p => ({ text: peerText(p, glyph), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
+    const peers = (view.peers ?? []).filter(p => groupOf(p, fresh, permission?.peer) === index);
+    const lone = index === 0 && permission && !peers.some(p => p.id === permission.peer) ? [{ text: `${glyph} Permission request awaits you.`, tone: "warning" as const }] : [];
+    if (!peers.length && !lone.length) return;
+    rows.push({ text: title, tone: "heading" }, ...lone, ...peers.map(p => ({ text: peerText(p, glyph), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
+    if (index === 0 && root.startsWith("/")) rows.push({ text: `In a terminal: ${consoleCommand(root)}`, tone: "warning" });
   });
   if (view.tasks?.length) rows.push({ text: `Tasks: ${view.tasks.map(t => `${t.state} ${t.count}`).join(", ")}` });
   if (view.missing?.length) rows.push({ text: `Unavailable: ${[...new Set(view.missing)].join(", ")}`, tone: "dim" });
   rows.push({ text: "Keys: r refresh, c console command, h help. /hub help says what this pane never does.", tone: "dim" });
   return rows;
 }
-export const lines = (reading: Reading, now: number): string[] => paneRows(reading, now).map(row => row.text);
+export const lines = (reading: Reading, now: number, root = ""): string[] => paneRows(reading, now, root).map(row => row.text);

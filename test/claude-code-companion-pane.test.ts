@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { CompanionController, commandText, type Ports, type Response } from "../hooks/controller.ts";
 import { DECLARED_CLAUDE_CODE, doctorLines, HELP } from "../hooks/doctor.ts";
-import { consoleCommand, FIXES, lines, ONBOARDING, paneRows, projectReading, SENTENCES, type Reading, type State } from "../hooks/status.ts";
+import { consoleCommand, FIXES, lines, ONBOARDING, paneRows, projectReading, SENTENCES, UPGRADE, type Reading, type State } from "../hooks/status.ts";
 
 // #4 R2 (pane UX) and R3 (doctor, help, onboarding).
 const root = "/fixture/a b'; $(touch never-run)";
@@ -23,6 +23,18 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(text).toContain("Tasks: in_review 1, in_progress 2");
     expect(text.at(-1)).toContain("r refresh, c console command, h help");
   });
+  test("needs you is drawn only from a fresh reading and an unexpired permission; the console command follows it", () => {
+    const needs = { needs: { first: { kind: "approval", level: "act", until: 5000, peer: "idle1" } } };
+    const reading = projectReading(raw({ idle1: peer("idle"), held: peer("idle", { needsReview: 1 }) }, needs), binding, 1000);
+    const live = lines(reading, 1000, root);
+    expect(live.indexOf(`In a terminal: ${consoleCommand(root)}`)).toBeGreaterThan(live.indexOf("> idle1: idle; queue 0; attached true; held 0"));
+    const expired = lines(reading, 6000, root);
+    expect(expired.some(line => line.startsWith("> idle1:"))).toBe(false); expect(expired.some(line => line.startsWith("- idle1:"))).toBe(true);
+    expect(expired.some(line => line.startsWith("> held:"))).toBe(true);
+    const stale = lines(reading, 1000 + 60001, root);
+    expect(stale).not.toContain("Needs you"); expect(stale.some(line => line.startsWith("- held:"))).toBe(true);
+    expect(stale.some(line => line.startsWith("In a terminal: ahub --project"))).toBe(false);
+  });
   test("a permission without a named peer stands alone under needs you; with one, the peer moves there", () => {
     const until = 5000;
     const alone = lines(projectReading(raw({ idle1: peer("idle") }, { needs: { first: { kind: "approval", level: "act", until } } }), binding, 1000), 1000);
@@ -38,6 +50,8 @@ describe("R2 pane grouped by what each peer needs", () => {
       expect(text.includes(ONBOARDING[0]!)).toBe(state === "offline" || state === "missing_cli");
     }
     expect(FIXES.offline).toBe("In a terminal: ahub up");
+    expect(FIXES.unavailable_version).toContain(UPGRADE); expect(FIXES.missing_cli).toContain(UPGRADE);
+    expect(ONBOARDING.join(" ")).toContain("ahub init, then ahub up");
     expect(Object.keys(FIXES).sort()).toEqual(["binding", "missing_cli", "nonzero", "offline", "oversized", "stale", "timeout", "unavailable_version", "unknown", "unrecognized"]);
   });
   test("a hub older than the contract's since reads as unavailable_version (D5); a newer one and a pre-release of a newer one do not", () => {
@@ -83,8 +97,25 @@ describe("R3 /hub doctor and /hub help", () => {
     const reading = projectReading(raw({}), binding, 1);
     expect(doctorLines(reading, { claudeCode: DECLARED_CLAUDE_CODE })).toContain(`Claude Code ${DECLARED_CLAUDE_CODE} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);
     expect(doctorLines(reading, { claudeCode: "2.1.300" }).some(line => line.startsWith("Claude Code 2.1.300: older than the declared types"))).toBe(true);
-    expect(doctorLines(reading, { claudeCode: "bad\nversion" })).toContain("Claude Code: version unknown.");
-    expect(doctorLines(reading, { paneNote: "terminal narrower than 144 columns" })).toContain("Pane: not shown: terminal narrower than 144 columns");
+    expect(doctorLines(reading, { claudeCode: "2.1.300" }).find(line => line.startsWith("Claude Code 2.1.300"))).toContain("Fix: claude update in a terminal.");
+    expect(doctorLines(reading, { claudeCode: "bad\nversion" })).toContain("Claude Code: version unknown. Check: claude --version in a terminal.");
+    expect(doctorLines(reading, { paneNote: "terminal narrower than 144 columns" })).toContain("Pane: not shown: terminal narrower than 144 columns. Fix: widen the terminal to 144 columns or more, or close another pane, then /hub.");
+    expect(doctorLines({ state: "unknown" }, {})[1]).toContain("Fix: /hub refresh");
+  });
+  test("a doctor during a read in flight joins it and schedules no second read", async () => {
+    let release!: (value: Response) => void;
+    const h = harness([]);
+    const calls: number[] = [];
+    let clock = 10000;
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: () => { calls.push(clock); return new Promise<Response>(resolve => { release = resolve; }); } });
+    const first = controller.refresh();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const doctor = controller.command("doctor", "composer", root);
+    clock += 1200; release(ok(raw({})));
+    await first; const text = await doctor;
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(calls).toHaveLength(1); expect(text).toContain("Hub: running."); void h;
   });
   test("a doctor right after another read reuses that reading instead of a second read", async () => {
     const h = harness([ok(raw({}))]);
@@ -123,18 +154,18 @@ describe("R2 pane keys on the registered module", () => {
     const previousH = Object.getOwnPropertyDescriptor(globalThis, "h");
     Object.defineProperty(globalThis, "h", { configurable: true, value: (type: unknown, props: Record<string, any> | null, ...children: unknown[]) => ({ type, props: props ?? {}, children }) });
     const restore = () => { if (previousH) Object.defineProperty(globalThis, "h", previousH); else Reflect.deleteProperty(globalThis, "h"); };
-    const buttons = async () => {
-      const tree = await invoke("ui.render:pane", { surface: "terminal", component: "Pane", requestId: "agent-hub" });
+    const buttons = async (surface: string) => {
+      const tree = await invoke("ui.render:pane", { surface, component: "Pane", requestId: "agent-hub" });
       const keys = (tree.children.at(-1) as { children: { props: Record<string, any> }[] }).children.map(child => child.props);
       return Object.fromEntries(keys.map(props => [props.hotkey, props]));
     };
     return { invoke, buttons, logged, runs: () => runs, restore };
   }
-  test("r refreshes once, c logs the console command, h logs help; after exit no key acts", async () => {
+  for (const surface of ["terminal", "desktop"] as const) test(`${surface}: r refreshes once, c logs the console command, h logs help; after exit no key acts`, async () => {
     const m = await mounted();
     try {
       await m.invoke("session.start", {}); const startRuns = m.runs();
-      const keys = await m.buttons();
+      const keys = await m.buttons(surface);
       expect(Object.keys(keys).sort()).toEqual(["c", "h", "r"]);
       await new Promise(resolve => setTimeout(resolve, 1001));
       await keys.r!.onPress(); expect(m.runs()).toBe(startRuns + 1);

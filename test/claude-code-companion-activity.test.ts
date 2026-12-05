@@ -25,7 +25,9 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
   const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
   let failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined;
-  const keyOf = (ref: any) => `${ref.plugin}.${ref.key}`;
+  const keyOf = (ref: any) => `${ref.plugin}.${ref.key}${ref.id === undefined ? "" : `#${ref.id}`}`;
+  // The member this copy wrote last: its current conversation's rows, or the emptied one it just retired.
+  let lastActivity: string | undefined;
   const forbidden = () => { throw new Error("forbidden host operation"); };
   const host = {
     session: { root: async () => root, version: async () => ({ version: "2.1.337" }) }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
@@ -38,6 +40,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
         if (failState && ref.key === "activity") throw new Error("state fault");
         const k = keyOf(ref), v = state.get(k)?.version ?? 0;
         if (o?.ifVersion !== undefined && o.ifVersion !== v) return { isSet: false, version: v };
+        if (ref.key === "activity") lastActivity = k;
         state.set(k, { value: structuredClone(value), version: v + 1 }); return { isSet: true, version: v + 1 };
       },
     },
@@ -62,7 +65,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
   };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => state.get("agent-hub-companion.activity")?.value, fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; } };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; } };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -131,7 +134,7 @@ test("AC4/AC5: off stores nothing, pane unchanged, and on/off make the same proc
     await host.call("hub_send", 1); await host.call("hub_task_done", 2);
     await host.dispatch("session.end", { reason: "clear" });
     runs.push(host.runs);
-    if (options.activityRows !== "on") { expect(host.activity()).toEqual({ rows: [], errors: 0 }); expect(host.hooks.some(h => h.name === "prompt.submit")).toBe(false); }
+    if (options.activityRows !== "on") { expect(host.activity()).toBeUndefined(); expect(host.hooks.some(h => h.name === "prompt.submit")).toBe(false); }
     const fresh = await fake(options); await fresh.dispatch("session.start", {}); await fresh.call("hub_send", 1);
     panes.push((await fresh.pane()).filter(t => !/read \d+s ago/.test(t)));
   }
@@ -189,19 +192,6 @@ test("a fault reading the rows leaves the rest of the pane drawn", async () => {
   expect(pane.join("\n")).toContain("Keys: r refresh");
 });
 
-test("rows stored while on are emptied when a reload turns them off, and /clear empties them while off", async () => {
-  elements();
-  const on = await fake({ activityRows: "on" }); await on.dispatch("session.start", {});
-  await on.call("hub_send", 300, () => ({ result: "x", text: "x", ref: "r", isError: true }));
-  expect(on.activity().rows).toHaveLength(1);
-  // A reload is a new activation over the same session state.
-  const off = await fake({ activityRows: "off" }, on.state); await off.dispatch("session.start", {});
-  expect(on.activity()).toEqual({ rows: [], errors: 0 });
-  on.state.set("agent-hub-companion.activity", { value: { rows: [{ tool: "hub_send", id: "x", state: "returned", startedAt: 1, endedAt: 2 }], errors: 1 }, version: 9 });
-  await off.dispatch("session.end", { reason: "clear" });
-  expect(on.activity()).toEqual({ rows: [], errors: 0 });
-});
-
 test("a call the running bound let go still counts its error", () => {
   let a = EMPTY;
   for (let i = 0; i < 65; i++) a = openRow(a, { tool: "hub_send", to: [`p${i}`] }, `run_${i}`, i);
@@ -257,21 +247,6 @@ test("after /clear a change that never settled no longer holds the new conversat
   expect(host.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_task_done", "returned"]]);
 });
 
-test("a close from before a reload never publishes over what the new activation wrote", async () => {
-  elements();
-  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
-  let finish!: () => void;
-  const held = new Promise<void>(resolve => { finish = resolve; });
-  const call = before.call("hub_send", 800, async () => { await held; return { result: "ok", text: "ok", ref: "r" }; });
-  await before.settle();
-  expect(before.activity().rows).toHaveLength(1);
-  // The reload turns rows off; the new activation retires the stored rows.
-  const after = await fake({ activityRows: "off" }, before.state); await after.dispatch("session.start", {});
-  expect(before.activity()).toEqual({ rows: [], errors: 0 });
-  finish(); await call;
-  expect(before.activity()).toEqual({ rows: [], errors: 0 });
-});
-
 test("a row write in flight across /clear never lands in the next conversation", async () => {
   elements();
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
@@ -298,112 +273,6 @@ test("a pane draw that began before /clear shows none of the retired conversatio
   expect((await drawing).join("\n")).not.toContain("hub_send");
 });
 
-test("an old copy's first row write held across a reload to off never lands", async () => {
-  elements();
-  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
-  let release!: () => void;
-  before.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
-  const call = before.call("hub_send", 1000);
-  await new Promise(resolve => setTimeout(resolve, 0));
-  const after = await fake({ activityRows: "off" }, before.state); await after.dispatch("session.start", {});
-  release(); await call; await before.settle();
-  expect(before.activity()).toEqual({ rows: [], errors: 0 });
-});
-
-test("a reload that keeps rows on closes the old copy's running calls as interrupted, never leaves them running", async () => {
-  elements();
-  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
-  let finish!: () => void;
-  const held = new Promise<void>(resolve => { finish = resolve; });
-  const old = before.call("hub_send", 1100, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
-  await before.settle();
-  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
-  await after.call("hub_task_done", 1101, () => ({ result: "ok", text: "ok", ref: "r" }));
-  finish(); await old; await before.settle();
-  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "interrupted"], ["hub_task_done", "returned"]]);
-});
-
-test("a start claim whose write is held across /clear never restores the retired rows", async () => {
-  elements();
-  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  await host.call("hub_send", 1200);
-  let release!: () => void;
-  host.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
-  const starting = host.dispatch("session.start", {});
-  // Let the start claim reach its held write.
-  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
-  const clearing = host.dispatch("session.end", { reason: "clear" });
-  // The clear gets every chance to write its empty list before the held start write goes on.
-  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
-  release(); await Promise.all([starting, clearing]);
-  expect(host.activity()).toEqual({ rows: [], errors: 0 });
-  await host.call("hub_task_done", 1201, () => ({ result: "ok", text: "ok", ref: "r" }));
-  expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
-});
-
-test("a reload that keeps rows on keeps an error the old copy committed before the new copy's first change", async () => {
-  elements();
-  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
-  let finish!: () => void;
-  const held = new Promise<void>(resolve => { finish = resolve; });
-  const old = before.call("hub_send", 1300, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
-  await before.settle();
-  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
-  finish(); await old; await before.settle();
-  expect(after.activity().errors).toBe(1);
-  await after.call("hub_task_done", 1301, () => ({ result: "ok", text: "ok", ref: "r" }));
-  expect(after.activity().errors).toBe(1);
-  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"]]);
-});
-
-test("a first call refused across a reload is replayed at the next change over the old copy's committed outcome", async () => {
-  elements();
-  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
-  let finish!: () => void, release!: () => void;
-  const held = new Promise<void>(resolve => { finish = resolve; });
-  const old = before.call("hub_send", 1400, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
-  await before.settle();
-  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
-  after.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
-  const first = after.call("hub_task_done", 1401, () => ({ result: "ok", text: "ok", ref: "r" }));
-  await new Promise(resolve => setTimeout(resolve, 0));
-  finish(); await old; await before.settle();
-  release(); await first;
-  await after.call("hub_review", 1402, () => ({ result: "ok", text: "ok", ref: "r" }));
-  expect(after.activity().errors).toBe(1);
-  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"], ["hub_review", "returned"]]);
-});
-
-test("a /clear whose empty write fails still never lets the next conversation read the retired rows", async () => {
-  elements();
-  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  await host.call("hub_send", 1500, () => ({ result: "x", text: "x", ref: "r", isError: true }));
-  host.fail(true);
-  await host.dispatch("session.end", { reason: "clear" });
-  host.fail(false);
-  expect((await host.pane()).join("\n")).not.toContain("hub_send");
-  await host.call("hub_task_done", 1501, () => ({ result: "ok", text: "ok", ref: "r" }));
-  expect(host.activity().errors).toBe(0);
-  expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
-});
-
-test("a pane draw that read before a failed clear was committed shows none of the retired rows", async () => {
-  elements();
-  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  await host.call("hub_send", 1600, () => ({ result: "x", text: "x", ref: "r", isError: true }));
-  host.fail(true);
-  await host.dispatch("session.end", { reason: "clear" });
-  host.fail(false);
-  let release!: () => void;
-  host.holdActivity(new Promise<void>(resolve => { release = resolve; }));
-  const drawing = host.pane();
-  await new Promise(resolve => setTimeout(resolve, 0));
-  host.holdActivity(undefined);
-  await host.call("hub_task_done", 1601, () => ({ result: "ok", text: "ok", ref: "r" }));
-  release();
-  expect((await drawing).join("\n")).not.toContain("hub_send");
-});
-
 test("a result whose outcome cannot be read still passes through unchanged", async () => {
   elements();
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
@@ -425,14 +294,32 @@ test("start never waits on its row write before deciding whether the cached read
   }
 });
 
-test("a start row write that never settles never holds a later /clear", async () => {
+test("after a reload each copy writes only its own member: the new pane starts empty and the old copy's late writes never reach it", async () => {
   elements();
-  const host = await fake({ activityRows: "off" });
-  host.holdNextSet(new Promise<void>(() => {}));
-  await host.dispatch("session.start", {});
-  let ended = false;
-  const clearing = host.dispatch("session.end", { reason: "clear" }).then(() => { ended = true; });
-  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
-  expect(ended).toBe(true);
-  await clearing;
+  for (const middle of [["on"], ["off", "on"]]) {
+    const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
+    let finish!: () => void;
+    const held = new Promise<void>(resolve => { finish = resolve; });
+    const old = before.call("hub_send", 1100, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
+    await before.settle();
+    let after = before;
+    for (const activityRows of middle) { after = await fake({ activityRows }, before.state); await after.dispatch("session.start", {}); }
+    await after.call("hub_task_done", 1101, () => ({ result: "ok", text: "ok", ref: "r" }));
+    finish(); await old; await before.settle();
+    const pane = (await after.pane()).join("\n");
+    expect(pane).toContain("hub_task_done"); expect(pane).not.toContain("hub_send"); expect(pane).not.toContain("error");
+    expect(after.activity()).toMatchObject({ errors: 0, rows: [{ tool: "hub_task_done", state: "returned" }] });
+  }
+});
+
+test("a failed row write is healed by the next one, which writes the whole list", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1200, () => ({ result: "ok", text: "ok", ref: "r" }));
+  host.fail(true);
+  await host.call("hub_review", 1201, () => ({ result: "x", text: "x", ref: "r", isError: true }));
+  host.fail(false);
+  await host.call("hub_task_done", 1202, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().errors).toBe(1);
+  expect(host.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "returned"], ["hub_review", "error"], ["hub_task_done", "returned"]]);
 });

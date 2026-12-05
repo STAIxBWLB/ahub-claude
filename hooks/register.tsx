@@ -11,67 +11,20 @@ const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
 const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
-const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
-/** This activation's rows: memory is the authority, loaded from $.state once, because every $.state.get of one
- * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole,
- * but only over the version this activation last read or wrote, so a retired writer (a copy from before a reload, or
- * a conversation before /clear) is refused instead of publishing its stale list. `inherit`: after a reload with rows
- * on, the first change takes the rows over: running rows from the previous copy close as interrupted (their closes
- * belong to that copy, refused from then on), while everything it committed before that change is kept. */
-type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity>; cleared?: boolean; boundary: number };
-/** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
-function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
-  const run = queue.tail.then(async () => {
-    if (epoch !== queue.epoch()) return;
-    // A clear whose empty write failed stands: the retired rows are never read back, and the next write is
-    // unconditional, so it commits the clear with this change.
-    if (queue.cleared) queue.value ??= EMPTY;
-    else if (queue.value === undefined || queue.version === undefined) {
-      const held = await $.state.get(ACTIVITY);
-      if (epoch !== queue.epoch()) return;
-      const stored = activityOf(held.value), now = Date.now();
-      queue.value = queue.inherit ? stored.rows.reduce((activity, row) => (row.state === "running" ? closeRow(activity, row.id, "interrupted", now) : activity), stored) : stored;
-      queue.version = held.version;
-    }
-    const changes = [...queue.pending, change];
-    const after = changes.reduce((activity, apply) => apply(activity), queue.value);
-    if (after === queue.value && !queue.inherit && !queue.pending.length) return;
-    const written = await $.state.set(ACTIVITY, after, queue.cleared ? undefined : { ifVersion: queue.version });
-    if (epoch !== queue.epoch()) return;
-    // Refused: another writer won after this dispatch's moment, which a re-read here would only repeat. The change
-    // waits, and the next change (another dispatch, a fresh moment) replays it over what that writer committed.
-    // ponytail: replay waits for a next change; at most 64 wait, the oldest dropped first.
-    if (written.isSet === false) { queue.value = undefined; queue.pending = changes.slice(-64); return; }
-    queue.value = after; queue.version = written.version; queue.inherit = false; queue.pending = [];
-    // A pending clear committed with this change: a draw that read before it must not show what it read.
-    if (queue.cleared) { queue.cleared = false; queue.boundary++; }
-  });
-  queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
-  return run;
-}
-
-/** Start and end of a conversation. Only "empty" and "retire" write, and only the empty list, so claims need no order
- * among themselves: a claim that settles after a later one leaves the queue to it (`boundary`). "keep" (start with rows
- * on) writes nothing: the first change takes the rows over (`inherit`). "empty" (start with rows off, session end
- * with rows on) stores the empty list, no row, unconditionally: the version moves, so every write a retired copy or
- * conversation still has in flight is refused. "retire" (session end with rows off) writes only over stored rows, so
- * a /clear with rows off has no state effect. Never queued behind a slow change; later changes wait on it. */
-function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
-  queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep"; queue.pending = [];
-  queue.cleared = mode === "empty";
-  const boundary = ++queue.boundary;
-  const run = (async () => {
-    if (mode === "keep") return;
-    if (mode === "retire") {
-      const stored = activityOf((await $.state.get(ACTIVITY)).value);
-      if (!stored.rows.length && !stored.errors) return;
-    }
-    if (boundary === queue.boundary) queue.cleared = true;
-    const written = await $.state.set(ACTIVITY, EMPTY);
-    if (boundary !== queue.boundary) return;
-    queue.value = EMPTY; queue.version = written.version; queue.cleared = false;
-  })();
-  queue.tail = run.catch(() => { /* The next change reloads. */ });
+/** Rows (#9): one member of the `activity` family per plugin copy and conversation. The copy keeps its rows in memory
+ * and writes them whole to its own member, one write at a time, never reading a member back: no older copy (before a
+ * reload) and no retired conversation (before /clear) ever writes the member the pane reads. */
+type ActivityLog = { id: string; value: Activity; tail: Promise<void>; retired?: true };
+const freshLog = (copy: string, epoch: number): ActivityLog => ({ id: `${copy}.${epoch}`, value: EMPTY, tail: Promise.resolve() });
+/** Applies `change` in memory and queues a write of the whole list (the latest at write time, so a failed write is
+ * healed by the next one). A retired log takes no change. */
+function changeActivity($: EngineInterface, log: ActivityLog, change: (activity: Activity) => Activity): Promise<void> {
+  if (log.retired) return Promise.resolve();
+  const after = change(log.value);
+  if (after === log.value) return Promise.resolve();
+  log.value = after;
+  const run = log.tail.then(async () => { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); });
+  log.tail = run.catch(() => { /* The next change writes the whole list again. */ });
   return run;
 }
 
@@ -313,7 +266,9 @@ export const register: Register = (on, options) => {
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
   const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
   let activitySeq = 0;
-  const activityQueue: ActivityQueue = { tail: Promise.resolve(), epoch: () => uiEpoch, pending: [], boundary: 0 };
+  // ponytail: each reload and /clear leaves one small unread member in session-only state; prune if that ever shows.
+  const copy = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  let activityLog = freshLog(copy, 0);
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -322,8 +277,6 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     controller ??= createController($, selected, settings, signals);
     try { await claimSignals($, settings, signals); } catch { /* Unclaimed signals still work; only reload fencing is lost. */ }
-    // Not awaited: later row changes wait on it, and a slow row write must not age the reading checked below.
-    claimActivity($, activityQueue, activityOn ? "keep" : "empty").catch(() => { /* Optional rows cannot replace the start. */ });
     const { value: held } = await $.state.get(READING);
     if (held === undefined || !freshReading(held, Date.now())) await controller.event("session.start");
     else {
@@ -348,7 +301,8 @@ export const register: Register = (on, options) => {
   });
   on("tool.call", async ($, e, next) => {
     let row: string | undefined;
-    const epoch = uiEpoch;
+    // The call's conversation: after /clear its log is retired and takes no change.
+    const log = activityLog;
     if (activityOn && e.agentId === undefined) {
       try {
         const meta = hubToolMeta(e.tool, e);
@@ -356,23 +310,23 @@ export const register: Register = (on, options) => {
           const id = compactId(e.tool_use_id) ? e.tool_use_id : `call-${++activitySeq}`, now = Date.now();
           // Not awaited (nor the closes below): the queue keeps open before close, and neither the call nor the
           // refresh after it waits on a row write, so rows never shift a read across the refresh throttle.
-          changeActivity($, activityQueue, epoch, activity => openRow(activity, meta, id, now)).catch(() => { /* Row faults cannot touch the call. */ });
+          changeActivity($, log, activity => openRow(activity, meta, id, now)).catch(() => { /* Row faults cannot touch the call. */ });
           row = id;
         }
       } catch { row = undefined; /* Row faults cannot touch the call. */ }
     }
     let result: Awaited<ReturnType<typeof next>>;
     try { result = await next(e); } catch (error) {
-      if (row) { const id = row, now = Date.now(); changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
+      if (row) { const id = row, now = Date.now(); changeActivity($, log, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
       throw error;
     }
     if (row) try {
       const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
-      changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
+      changeActivity($, log, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
     } catch {
       // An outcome that cannot be read closes as returned, never left running; the result itself passes unchanged.
       const id = row, now = Date.now();
-      changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
+      changeActivity($, log, activity => closeRow(activity, id, "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
     }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
@@ -384,21 +338,24 @@ export const register: Register = (on, options) => {
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
-    // Side by side: a slow row claim never holds the compact cleanup, and neither fault replaces the session end.
-    await Promise.allSettled([
-      claimActivity($, activityQueue, activityOn ? "empty" : "retire"),
-      (async () => {
-        const held = await $.state.get(COMPACT);
-        if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
-      })(),
-    ]);
+    if (activityOn) {
+      // The next conversation starts on a fresh member; the retired one is emptied after its queued writes, unawaited.
+      const retired = activityLog;
+      activityLog = freshLog(copy, uiEpoch);
+      retired.value = EMPTY; retired.retired = true;
+      retired.tail.then(() => $.state.set({ plugin: "agent-hub-companion", key: "activity", id: retired.id }, EMPTY)).catch(() => { /* The pane no longer reads it. */ });
+    }
+    try {
+      const held = await $.state.get(COMPACT);
+      if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
+    } catch { /* UI cleanup cannot replace the session end. */ }
     return next(e);
   });
   if (activityOn) on("prompt.submit", async ($, e, next) => {
     // The error count stands until the person's next composer prompt. The reset is not awaited: the prompt passes
     // untouched and undelayed, so this hook observes a submission and never intercepts one.
     if (e.origin.kind === "composer") {
-      changeActivity($, activityQueue, uiEpoch, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity).catch(() => { /* Display state cannot replace a prompt. */ });
+      changeActivity($, activityLog, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity).catch(() => { /* Display state cannot replace a prompt. */ });
     }
     return next(e);
   });
@@ -449,7 +406,11 @@ export const register: Register = (on, options) => {
     let activity: ReturnType<typeof activityLines> | undefined;
     // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was. A draw that began
     // before a /clear reads the retired conversation's moment, so it shows no rows.
-    if (activityOn) try { const boundary = activityQueue.boundary, cleared = activityQueue.cleared; const held = await $.state.get(ACTIVITY); if (epoch === uiEpoch && !cleared && boundary === activityQueue.boundary) activity = activityLines(activityOf(held.value), Date.now()); } catch { activity = undefined; }
+    if (activityOn) try {
+      // The current conversation's member only; a draw that began before /clear shows no rows.
+      const log = activityLog, held = await $.state.get({ plugin: "agent-hub-companion", key: "activity", id: log.id });
+      if (log === activityLog) activity = activityLines(activityOf(held.value), Date.now());
+    } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [

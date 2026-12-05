@@ -142,8 +142,7 @@ test("model inputs are equal with activityRows on and off; rows hold no private 
   const off = await modelRun(false), rowsOff = await modelRun(true), rowsOn = await modelRun(true, undefined, { activityRows: "on" });
   expect(rowsOn.model).toEqual(off.model); expect(rowsOn.model).toEqual(rowsOff.model);
   expect(rowsOn.host.writes.some(row => row.key.endsWith(".activity"))).toBe(true);
-  // Off stores no row: its only activity write is the empty list that fences a retired copy at start.
-  expect(rowsOff.host.writes.filter(row => row.key.endsWith(".activity")).map(row => row.value)).toEqual([{ rows: [], errors: 0 }]);
+  expect(rowsOff.host.writes.some(row => row.key.endsWith(".activity"))).toBe(false);
   expect(JSON.stringify(rowsOn.host.writes)).not.toContain("PRIVATE");
   expect(rowsOn.host.processes()).toBe(rowsOff.host.processes());
 }));

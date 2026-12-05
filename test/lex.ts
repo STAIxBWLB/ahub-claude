@@ -62,7 +62,8 @@ export function lex(input: string): Token[] {
       i += 2; continue;
     }
     // A ")" that closes an if/while/for/with condition is marked, so a regex literal right after it lexes as one.
-    if (punct === "(") parens.push(CONTROL.has(out.at(-1)?.text ?? ""));
+    // A keyword opens a control condition only as a statement, not as a member name (x.if(...)).
+    if (punct === "(") parens.push(CONTROL.has(out.at(-1)?.text ?? "") && out.at(-2)?.text !== ".");
     if (punct === ")" && parens.pop()) { push(")C", line); i++; continue; }
     push(punct, line); i += punct.length;
   }

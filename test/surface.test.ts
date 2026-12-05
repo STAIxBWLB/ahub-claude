@@ -39,6 +39,12 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
       launches.set(launch, seen);
       add(seen === 1 ? launch : `${launch} (${seen})`, m.index);
     }
+    // Each call of the controller's read port is counted too, so one request object passed to it twice is two reads.
+    for (const m of text.matchAll(/(?<![^ ])ports \. run \(/g)) {
+      const port = "read: ports.run", seen = (launches.get(port) ?? 0) + 1;
+      launches.set(port, seen);
+      add(seen === 1 ? port : `${port} (${seen})`, m.index);
+    }
     for (const m of text.matchAll(/(?<![^ ])executable : ([^,]+?) , argv : \[ ([^\]]*) \]/g)) {
       const word = (token: string) => /^".*"$/.test(token) ? JSON.parse(token) as string : `<${pretty(token)}>`;
       const process = `process: ${[m[1]!, ...m[2]!.split(" , ")].map(word).join(" ")}`, seen = (launches.get(process) ?? 0) + 1;
@@ -131,7 +137,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
     ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (2)"], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (2)"],
+    ["await this.ports.run(call);", "read: ports.run (2)"], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
     expect([...sites.keys()].filter(line => !listed.includes(line)), extra).toContain(expected);
@@ -152,7 +159,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("],
     ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
     ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"],
-    ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const k = /a/ / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
+    ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const k = /a/ / 2; setTimeout(() => {}, 1);", "setTimeout"],
+    ["const ratio = ({ if: () => 4 }).if() / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

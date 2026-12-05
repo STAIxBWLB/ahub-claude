@@ -150,7 +150,9 @@ export function forbidden(sources: Map<string, string>): string[] {
     const matchers = [...text.matchAll(/(?<![^ ])(?<!\. )on \( "[\w.]+" , \{/g)].flatMap(m => {
       const rest = text.slice(m.index + m[0].length), close = rest.indexOf("}"), open = rest.indexOf("{");
       if (open >= 0 && open < close) return [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")];
-      const unresolved = [...rest.slice(0, close).matchAll(/: ([A-Za-z_$][\w$]*)(?= ?[,}]| ?$)/g)].some(v => !constants.has(v[1]!));
+      // Every entry is written key: value (no shorthand), each value a string literal or a resolved const.
+      const entries = rest.slice(0, close).trim().split(" , ").filter(Boolean);
+      const unresolved = entries.some(entry => { const kv = /^[\w$]+ : ("[^ ]*"|[A-Za-z_$][\w$]*)$/.exec(entry); return !kv || !kv[1]!.startsWith('"') && !constants.has(kv[1]!); });
       return unresolved ? [report(tokenAt(tokens, starts, m.index).line, "hook matcher value not resolved")] : [];
     });
     const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
@@ -230,7 +232,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const id = <T,>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const id = <T extends string>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const z = <Q", "unclosed JSX"],
     ["const o = { await: 4 }; const q = o.await! / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ['const ID: string = "x"; on("ui.render", { component: "Pane", requestId: ID }, async () => {});', "hook matcher value not resolved"],
-    ['const ws = new WebSocket("ws://x");', "fetch("]] as const) {
+    ['const ws = new WebSocket("ws://x");', "fetch("],
+    ["const v = <_Box>x</_Box>; setTimeout(() => {}, 1);", "setTimeout"], ["const w = n </div>; setTimeout(() => {}, 1);", "unclosed JSX"],
+    ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not resolved"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

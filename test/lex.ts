@@ -55,7 +55,9 @@ export function lex(input: string): Token[] {
     // "<" where an operand is expected, before a name or ">", opens a JSX element (or fragment).
     // A generic arrow (<T,>(x) => x, <T extends U>(x) => x) is a type parameter list, not an element.
     const generic = /^<\s*[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:,|extends\b)/u.test(source.slice(i, i + 200));
-    if (c === "<" && !generic && !operandEnds() && /[\p{ID_Start}>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
+    if (c === "<" && !generic && !operandEnds() && /[\p{ID_Start}$_>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
+    // "</" outside JSX text means an element was missed: refuse it loudly rather than lex its slash as a regex.
+    if (c === "<" && source[i + 1] === "/" && stack.at(-1) !== "text") { push("JSX!", line); push("<", line); i++; continue; }
     // ">" ends a tag: an opening tag not self-closed ("/>") starts its children's text.
     if (c === ">" && (stack.at(-1) === "tag" || stack.at(-1) === "ctag")) {
       const opening = stack.pop() === "tag" && out.at(-1)?.text !== "/";

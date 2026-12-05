@@ -2,7 +2,7 @@
 export const LIMITS = { timeoutMs: 5000, maxOutputBytes: 262144, maxRows: 256, maxText: 240 } as const;
 export type Binding = { root: string; projectId: string };
 export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";
-export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number };
+export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number; contextMark?: "!" | "!!" };
 export type PermissionAttention = { until: number; peer?: string };
 export type Reading = { state: State; fetchedAt?: number; version?: string; permission?: PermissionAttention; peers?: Peer[]; tasks?: { state: string; count: number }[]; missing?: string[] };
 export const SENTENCES: Record<State, string> = {
@@ -50,9 +50,12 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       if (typeof peer.paused === "string" && peer.paused.startsWith("budget: ")) row.budgetPaused = true;
       else if (peer.paused !== "manual") missing.push("peer budget pause");
       // Optional by contract (ahub 0.40.0): only a fresh fraction is shown; anything else adds nothing and is not "partial".
-      // Floored, so the marks on the shown percent match the fraction: 0.699 is 69% (no mark), 0.70 is 70% (!). The epsilon absorbs 0.29 * 100 = 28.999...
+      // The percent is rounded for display; the marks come from the fraction itself, so 0.699 shows "ctx 70%" with no mark.
       const context = object(peer.context) ? peer.context : undefined;
-      if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) row.contextUsed = Math.floor(context.used * 100 + 1e-9);
+      if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) {
+        row.contextUsed = Math.round(context.used * 100);
+        if (context.used >= 0.9) row.contextMark = "!!"; else if (context.used >= 0.7) row.contextMark = "!";
+      }
       return row;
     });
   } else missing.push("peers");
@@ -81,12 +84,12 @@ export function aged(reading: Reading, now: number): Reading {
   return now - reading.fetchedAt > 60000 && ["running", "partial"].includes(reading.state) ? { ...reading, state: "stale" } : reading;
 }
 export const consoleCommand = (root: string): string => `ahub --project '${root.replaceAll("'", "'\\''")}' console`;
-/** Fixed marks: `!` from 70%, `!!` from 90%. Text, never colour alone. */
-export const contextText = (used: number): string => `ctx ${used}%${used >= 90 ? " !!" : used >= 70 ? " !" : ""}`;
+/** Fixed marks from the fraction: `!` from 0.70, `!!` from 0.90. Text, never colour alone. */
+export const contextText = (used: number, mark?: "!" | "!!"): string => `ctx ${used}%${mark ? ` ${mark}` : ""}`;
 export function lines(reading: Reading, now: number): string[] {
   const view = aged(reading, now);
   return [`agent-hub: ${view.state}`, SENTENCES[view.state], ...(view.version ? [`Version: ${view.version}`] : []),
-    ...(view.peers ?? []).map(p => `${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}`),
+    ...(view.peers ?? []).map(p => `${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}`),
     ...(view.tasks ?? []).map(t => `${t.state}: ${t.count}`),
     ...(view.missing?.length ? [`Unavailable: ${[...new Set(view.missing)].join(", ")}`] : [])];
 }

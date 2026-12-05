@@ -19,7 +19,7 @@ Each refresh makes one `status --json` read. The session's canonical real root i
 
 The pane shows only the hub version, peer ids/states/counts, optional attachment and needs-review counts, and task-state counts. It requests no board or global project inventory, and displays no task rows, titles or details, including PII rows. Task lists, role-specific task lists and registry-inventory verification are named unavailable; budget/permission/held-delivery details also remain unavailable. Current output is therefore **partial**, never assumed complete or zero-filled. Unknown status fields, including doing, paths and free text, are not copied.
 
-With ahub 0.40.0 or later a peer's line also shows how full its context window is, from the hub's own reading: `ctx 40%`, `ctx 74% !` from 70%, `ctx 91% !!` from 90%. Only a fresh reading is shown; a stale or unknown one, or an older hub, shows no percentage (never 0%). A high reading raises no attention line or notification.
+With ahub 0.40.0 or later a peer's line also shows how full its context window is, from the hub's own reading: `ctx 40%`, `ctx 74% !` from a reading of 0.70, `ctx 91% !!` from 0.90 (the percent is rounded, so 0.699 shows `ctx 70%` with no mark). Only a fresh reading is shown; a stale or unknown one, or an older hub, shows no percentage (never 0%). A high reading raises no attention line or notification.
 
 The displayed states distinguish running, partial, stale (over 60 seconds at render time), offline, unavailable version, unknown and fixed transport failures. There is no timer to redraw an idle pane; age is checked when the host draws it.
 

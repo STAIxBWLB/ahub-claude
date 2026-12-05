@@ -14,7 +14,7 @@ What the companion promises, what each promise does not say, and the tests that 
 # A line holds ids, states and counts, never content
 
 - **Means:** only closed status fields are copied; no task text, note, review body, message, path or log line reaches state or a drawn line.
-- **Does not say:** that peer ids are not shown; they are.
+- **Does not say:** that peer ids or the project's own folder are not shown: peer ids are, and the folder is part of the console command the pane, the band and `/hub console` print for the person to copy. It never goes to `$.ui.log`.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: status root stays literal; only counts and peers are copied
   - `test/claude-code-companion-contract.test.ts`: closed projection drops all detail, paths, doing, notes, review bodies and unknown text
@@ -41,7 +41,7 @@ What the companion promises, what each promise does not say, and the tests that 
 # Nothing outlives the session
 
 - **Means:** the last projection and the expanded tool-row ids live in per-session `$.state` only. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. Nothing goes to `$.store` or settings.
-- **Does not say:** that the host forgets a pane's placement, or that nothing reaches the transcript: the console and help keys write their text with `$.ui.log` when the person presses them (shown to the person, not sent to the model).
+- **Does not say:** that the host forgets a pane's placement, or that nothing reaches the transcript: the help key writes its text with `$.ui.log` when the person presses it (shown to the person, not sent to the model).
 - **Checked by:**
   - `test/claude-code-companion-model-input.test.ts`: clear and real exit clear preseeded compact IDs without a press or prior render
   - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects

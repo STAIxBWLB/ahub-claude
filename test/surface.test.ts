@@ -98,7 +98,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     [String.raw`(?<![^ ])import \. meta(?![^ ])`, "import.meta"],
     [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics)(?![^ ])`, "timer"],
     // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
-    [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
+    [String.raw`(?<![^ ])(?:globalThis|global|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
     [String.raw`(?<![^ ])(?<!\. )(?:WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel)(?![^ ])`, "fetch("],
     // Node's process global (process.env, process.exit): only the host's $.process, after a dot, is allowed.
     [String.raw`(?<![^ ])(?<!\. )process(?![^ ])`, "global or dynamic access"],
@@ -282,7 +282,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
     ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"],
     ["const signal = AbortSignal.timeout(1000);", "timer"], ['await this["ports"].run(call);', "forbidden name as a string"],
-    ["const of = 4; const r = of / ($?.store.get(x), 2);", "regex holding code"], ["const p = import.meta.env.PATH;", "import.meta"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
+    ["const of = 4; const r = of / ($?.store.get(x), 2);", "regex holding code"], ["const p = import.meta.env.PATH;", "import.meta"], ["const h = global.process.env.HOME;", "global or dynamic access"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
     ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"],
     ['on("tool.call", async (host, e, next) => next(e));', "hook registration not canonical"],
     ['on("ui.render", { component: "X" }, async (host, e) => null);', "hook registration not canonical"]] as const) {

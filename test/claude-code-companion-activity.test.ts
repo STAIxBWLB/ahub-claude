@@ -244,3 +244,14 @@ test("session end clears rows on its own path, not behind a write that never set
   expect(host.activity()).toEqual({ rows: [], errors: 0 });
   expect(host.state.get("agent-hub-companion.compactRows")?.value).toEqual({ expandedIds: [] });
 });
+
+test("after /clear a change that never settled no longer holds the new conversation's rows", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.holdActivity(new Promise<void>(() => {}));
+  await host.call("hub_send", 700);
+  host.holdActivity(undefined);
+  await host.dispatch("session.end", { reason: "clear" });
+  await host.call("hub_task_done", 701, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_task_done", "returned"]]);
+});

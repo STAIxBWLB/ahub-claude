@@ -383,7 +383,7 @@
     "excluded": [
       "status line",
       "channel rows",
-      "production prompt/receive interception",
+      "production prompt/receive interception (the opt-in #9 prompt.submit hook, activityRows on only, forwards every prompt unchanged and undelayed and only resets the activity error count on a composer prompt)",
       "board/projects reads",
       "store/settings/log/model calls"
     ]

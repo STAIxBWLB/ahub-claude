@@ -34,6 +34,8 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
  * to the retired conversation, and writes the empty list itself. */
 async function resetActivity($: EngineInterface, queue: ActivityQueue): Promise<void> {
   queue.value = { rows: [], errors: 0 };
+  // The new conversation gets its own queue: a retired change that never settles must not hold every later one.
+  queue.tail = Promise.resolve();
   await $.state.set(ACTIVITY, queue.value);
 }
 

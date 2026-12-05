@@ -6,7 +6,7 @@ See what your agent-hub peers need without leaving Claude Code: a read-only pane
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code 2.1.337 declared](https://img.shields.io/badge/Claude%20Code-2.1.337%20declared-orange.svg)](COMPATIBILITY.md)
 
-**Support status: fixture only.** The companion is tested against Claude Code's declared types and a fake host, but no native receipt has been run yet: painting in a real session, the marketplace install and the minimum Claude Code version are not qualified ([support matrix](support-matrix.json)). Try it in one session first.
+**Support status: fixture only.** The companion is tested against Claude Code's declared types and a fake host, but no native receipt has been run yet: painting in a real session, the marketplace install and the minimum Claude Code version are not qualified. The current verdict is always the [support matrix on `main`](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json); an installed copy's own files predate the receipts of its release. Try it in one session first.
 
 # Install
 
@@ -53,7 +53,7 @@ Installed from the session's prompt, the plugin is active at once. Installed fro
 
 **Compact tool rows**: the four agent-hub tools `hub_review`, `hub_task_done`, `hub_send` and `hub_delivery_done` show as one short line (running, returned, error or interrupted). Show original brings back the full row.
 
-The hub is read at session start, after each of your turns, after a hub tool call, and on your `/hub` command or `r` key. Nothing runs on a timer.
+The hub is read at session start, after each of your turns, after an agent-hub tool call in the main conversation, and on `/hub`, `/hub refresh`, `/hub doctor` or the `r` key. Nothing runs on a timer.
 
 # Settings
 
@@ -79,7 +79,7 @@ Never a message body, title, note, path or tool output. Subagent calls add no ro
 # Access and privacy
 
 - **Reads:** one `ahub --project <root> status --json` per refresh, in the project's folder, with a 5-second timeout; output over 256 KiB, or truncated by the host, is discarded unread. Nothing else: no task board, no project inventory, no message bodies.
-- **When it reads:** automatically at session start, after each of your turns and after a hub tool call, and when you type a `/hub` command or press a pane key. Requests never overlap: one made while a read is running waits for it, and then one more read follows if at least a second has passed since that read started; a request within a second of the last read starts none, and the pane keeps the last reading. A `/hub` command sent by the model or another plugin returns text only and starts nothing.
+- **When it reads:** automatically at session start, after each of your turns, and after an agent-hub tool call in the main conversation completes; and when you type `/hub`, `/hub refresh` or `/hub doctor` (doctor may reuse a read started within the last second) or press `r` in the pane. `/hub help`, `/hub console` and the `h` key read nothing. Requests never overlap: one made while a read is running waits for it, and then one more read follows if at least a second has passed since that read started; a request within a second of the last read starts none, and the pane keeps the last reading. A `/hub` command sent by the model or another plugin returns text only and starts nothing.
 - **Effects:** The companion never changes the hub, approves, sends, settles or starts anything, and never changes what the model reads (tool results, queued messages and the system prompt stay as they were).
 - **Kept:** in this session's state only: the last checked projection of the reading (versions, peer states and counts, task counts), the compact rows' ids, the keys of sent notifications and, with `activityRows` on, the hub call rows. No raw output, path, message, title or credential is kept, and nothing is written to files or storage that outlives the session. The one log write is the pane's `h` key: it shows the fixed help text through Claude Code's log, so those help lines also reach its debug log; no reading, project path or hub data is logged.
 - **Project binding:** each reading must come from this session's project folder and the hub first seen in the session; a different one is refused and shown.
@@ -114,7 +114,7 @@ or `/plugin` in a session. Uninstalling the plugin leaves the marketplace regist
 
 # Known limitations
 
-- Fixture only: no native receipt has been run on any surface, so painting, the install path and the minimum Claude Code version are unverified ([support matrix](support-matrix.json)).
+- Fixture only: no native receipt has been run on any surface, so painting, the install path and the minimum Claude Code version are unverified ([support matrix on `main`](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json)).
 - VS Code and mobile do not declare the attention line; the pane and tool rows there are not qualified.
 - The reading is partial: task lists, permission details, held-delivery details and an offline peer's in-progress work are not available from the status read, and the pane says so.
 - The project binding checks the hub's identity, not that its registration still exists.

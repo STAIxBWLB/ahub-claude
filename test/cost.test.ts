@@ -33,15 +33,16 @@ function measure(title: string, budgetMs: number, iterations: number, body: () =
 }
 
 const raw = boundedStatus();
-const reading = projectReading(parse(raw), binding, Date.now());
+// Render cases draw at the reading's own time, so the fixture never ages into a stale reading mid-run.
+const at = Date.now(), reading = projectReading(parse(raw), binding, at);
 test("the bounded payload is at the byte and row limits", () => {
   expect(new TextEncoder().encode(raw).length).toBeLessThanOrEqual(LIMITS.maxOutputBytes);
   expect(new TextEncoder().encode(raw).length).toBeGreaterThan(LIMITS.maxOutputBytes - 64);
   expect(reading.peers).toHaveLength(LIMITS.maxRows);
 });
 measure("cost: parse and project a 262144-byte, 256-peer status stays within 20 ms", 20, 20, () => projectReading(parse(raw), binding, Date.now()));
-measure("cost: pane rows for 256 peers stay within 5 ms", 5, 50, () => paneRows(reading, Date.now(), root));
-measure("cost: attention lines for 256 peers stay within 5 ms", 5, 50, () => attentionLines(reading, root, Date.now()));
+measure("cost: pane rows for 256 peers stay within 5 ms", 5, 50, () => paneRows(reading, at, root));
+measure("cost: attention lines for 256 peers stay within 5 ms", 5, 50, () => attentionLines(reading, root, at));
 
 // Each tool-call case registers its own module instance, so the 300-call history belongs to the second case only.
 async function toolHook() {

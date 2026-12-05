@@ -9,7 +9,8 @@ import { joined, lex, pretty, tokenAt } from "./lex.ts";
 // a member reached through an alias of $ would escape it, so computed and destructured $ access is refused below.
 const ROOT = join(import.meta.dir, "..");
 export function hookSources(dir = join(ROOT, "hooks")): Map<string, string> {
-  return new Map(readdirSync(dir).filter(name => /\.tsx?$/.test(name)).sort().map(name => [name, readFileSync(join(dir, name), "utf8")]));
+  // Every .ts and .tsx file under hooks/, subfolders included, keyed by its path relative to hooks/.
+  return new Map(readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(name => /\.tsx?$/.test(name)).sort().map(name => [name, readFileSync(join(dir, name), "utf8")]));
 }
 // `$` as a whole token; tokens are joined by single spaces.
 const $ = String.raw`(?<![^ ])\$`;
@@ -151,7 +152,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("],
     ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
     ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"],
-    ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
+    ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const k = /a/ / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

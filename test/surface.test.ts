@@ -40,7 +40,9 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     }
     for (const m of text.matchAll(/(?<![^ ])executable : ([^,]+?) , argv : \[ ([^\]]*) \]/g)) {
       const word = (token: string) => /^".*"$/.test(token) ? JSON.parse(token) as string : `<${pretty(token)}>`;
-      add(`process: ${[m[1]!, ...m[2]!.split(" , ")].map(word).join(" ")}`, m.index);
+      const process = `process: ${[m[1]!, ...m[2]!.split(" , ")].map(word).join(" ")}`, seen = (launches.get(process) ?? 0) + 1;
+      launches.set(process, seen);
+      add(seen === 1 ? process : `${process} (${seen})`, m.index);
     }
   }
   return out;
@@ -80,7 +82,11 @@ export function forbidden(sources: Map<string, string>): string[] {
     const hooks = tokens.flatMap((token, i) => {
       if (token.text !== "on" || tokens[i - 1]?.text === ".") return [];
       const t = (k: number) => tokens[i + k]?.text ?? "";
-      return t(1) === "(" || (t(-1) === "=" && t(1) === "=>") ? [] : [report(token.line, "hook registration not canonical")];
+      if (t(-1) === "=" && t(1) === "=>") return [];
+      // A direct call names its event as a plain string, then writes its matcher (if any) and its handler inline, so a
+      // matcher change shows in the ledger: on("event", { ... }, handler) or on("event", handler).
+      const inline = (k: number) => t(k) === "async" || t(k) === "(";
+      return t(1) === "(" && (inline(4) || t(4) === "{") ? [] : [report(token.line, "hook registration not canonical")];
     });
     // A state reference name is used only where it is declared and as the whole first argument of $.state.<member>(.
     const keys = tokens.flatMap((token, i) => {
@@ -123,7 +129,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ['on ("prompt.compose", handler);', "hook: prompt.compose"],
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
-    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ['on("tool.call", h);', "hook: tool.call (2)"], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
+    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (2)"], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
     expect([...sites.keys()].filter(line => !listed.includes(line)), extra).toContain(expected);
@@ -141,7 +148,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const subscribe = on; subscribe(\"session.receive\", h);", "hook registration not canonical"],
     ["await $.state.get({ plugin: READING.plugin, key: \"extra\" });", "state call without a listed reference"],
     ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"],
-    ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("]] as const) {
+    ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("],
+    ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
+    ['on("tool.call", handler);', "hook registration not canonical"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

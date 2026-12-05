@@ -37,7 +37,9 @@ export function lex(source: string): Token[] {
     if (c === "/") {
       const prev = out.at(-1)?.text;
       // After a postfix ++ or -- a slash divides.
-      const regex = prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"+-]/.test(prev) || prev === "+" || prev === "-";
+      // A "!" right after an operand is TypeScript's non-null assertion (x! / y), so the slash divides.
+      const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\w$)\]]/.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
+      const regex = !asserted && (prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"+-]/.test(prev) || prev === "+" || prev === "-");
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }

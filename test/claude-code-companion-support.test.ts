@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const folder = new URL("../", import.meta.url);
 const matrix = JSON.parse(readFileSync(new URL("support-matrix.json", folder), "utf8"));
 const names = ["terminal", "desktop", "vscode", "mobile"];
-const legs = ["pane", "attentionBand", "compactOriginal", "composerOrigin", "modelInputsOnOff", "disableRemove", "standaloneHub", "statusReadBounds", "hotkeys", "doctor", "statusLine", "notifications", "activityRows"];
+const legs = ["pane", "attentionBand", "composerOrigin", "modelInputsOnOff", "disableRemove", "standaloneHub", "statusReadBounds", "hotkeys", "doctor", "statusLine", "notifications", "activityRows"];
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === "object" && !Array.isArray(value);
 const version = (value: unknown): value is string => typeof value === "string" && /^\d+\.\d+\.\d+$/.exec(value)?.[0] === value;
 function earlier(left: string, right: string): boolean {

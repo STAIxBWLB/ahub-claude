@@ -69,13 +69,28 @@ export function forbidden(sources: Map<string, string>): string[] {
       const param = t(-1) === "(" && (t(-2) === "async" || helpers.has(t(-2))) && [",", ":", ")"].includes(t(1)) && ![".", "[", "("].includes(t(2));
       return call || param ? [] : [report(token.line, "host access not canonical")];
     });
+    // `on` likewise: the register parameter (`= on =>`) or a direct call `on("event"`; never aliased or passed on.
+    const hooks = tokens.flatMap((token, i) => {
+      if (token.text !== "on" || tokens[i - 1]?.text === ".") return [];
+      const t = (k: number) => tokens[i + k]?.text ?? "";
+      return t(1) === "(" || (t(-1) === "=" && t(1) === "=>") ? [] : [report(token.line, "hook registration not canonical")];
+    });
+    // A state reference name is used only where it is declared and as the whole first argument of $.state.<member>(.
+    const keys = tokens.flatMap((token, i) => {
+      const t = (k: number) => tokens[i + k]?.text ?? "";
+      if (token.text === "$" && t(2) === "state" && t(5) === "(" && !(refs.has(t(6)) && [",", ")"].includes(t(7))))
+        return [report(token.line, "state call without a listed reference")];
+      if (!refs.has(token.text) || t(-1) === ".") return [];
+      const declared = t(-1) === "const" && t(1) === "=", argument = t(-1) === "(" && t(-4) === "state" && t(-6) === "$" && [",", ")"].includes(t(1));
+      return declared || argument ? [] : [report(token.line, "state reference used elsewhere")];
+    });
     const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
     // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
     const canonical = ["{", "plugin", ":", null, ",", "key", ":", "*", "}"];
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -115,7 +130,10 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const K = { key: "extra", plugin: "agent-hub-companion" };', "state reference not canonical"],
     ['const K = { ...READING, key: "extra" };', "state reference spread"], ['$?. /* c */ ["env"].get(x);', "computed $[...]"],
     ['$?.\n  ["env"].get(x);', "computed $[...]"], ["($).env.get(x);", "host access not canonical"], ["const h = $; h.env.get(x);", "host access not canonical"],
-    ["await ($.process.run)([call.executable, ...call.argv], {});", "host access not canonical"], ["evil($, x);", "host access not canonical"]] as const) {
+    ["await ($.process.run)([call.executable, ...call.argv], {});", "host access not canonical"], ["evil($, x);", "host access not canonical"],
+    ["const subscribe = on; subscribe(\"session.receive\", h);", "hook registration not canonical"],
+    ["await $.state.get({ plugin: READING.plugin, key: \"extra\" });", "state call without a listed reference"],
+    ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

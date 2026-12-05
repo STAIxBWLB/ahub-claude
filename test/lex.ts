@@ -36,7 +36,8 @@ export function lex(source: string): Token[] {
     if (c === "}") { if (stack.pop() === "template") { i++; template(); continue; } push("}", line); i++; continue; }
     if (c === "/") {
       const prev = out.at(-1)?.text;
-      const regex = prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"]/.test(prev);
+      // After a postfix ++ or -- a slash divides.
+      const regex = prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"+-]/.test(prev) || prev === "+" || prev === "-";
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }

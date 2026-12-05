@@ -271,6 +271,11 @@ describe("R2 pane keys on the registered module", () => {
       expect(await run("")).toContain("The pane is not shown yet"); expect(opens).toBe(2);
       panes = [{ id: "agent-hub", title: "agent-hub", isShown: true, isFocused: false, isPlaced: true }];
       expect(await run("doctor")).toContain("Pane: no placement problem reported.");
+      // Unplaced again with no new open: the earlier column reason no longer applies (#17).
+      panes = [{ id: "agent-hub", title: "agent-hub", isShown: false, isFocused: false, isPlaced: false }];
+      const again = await run("doctor");
+      expect(again).toContain("Pane: not shown: it waits undrawn. Fix: run /hub to open it again");
+      expect(again).not.toContain("144 columns"); expect(opens).toBe(2);
     } finally { m.restore(); }
   });
   for (const surface of ["terminal", "desktop"] as const) test(`${surface}: r refreshes once, h logs help, no key logs the project path; after exit no key acts`, async () => {

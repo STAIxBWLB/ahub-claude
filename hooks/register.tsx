@@ -270,6 +270,8 @@ function createController($: EngineInterface, selected: { root: string; placemen
       let paneNote = selected.placement;
       try {
         const pane = (await $.ui.panes()).find(row => row.id === PANE);
+        // Placed now: the open's reason is spent, so a later wait shows a fresh reason or the generic fix (#17).
+        if (pane && pane.isPlaced !== false) selected.placement = undefined;
         // No pane listed: either closed (nothing to report) or the host refused the open, which stays reported until /hub retries.
         paneNote = !pane ? (selected.placement?.startsWith("the host refused") ? selected.placement : undefined)
           : pane.isPlaced === false ? selected.placement ?? "it waits undrawn" : undefined;

@@ -7,6 +7,7 @@ import { lex } from "./lex.ts";
 const ROOT = join(import.meta.dir, "..");
 // A test is declared by the tokens `test` or `measure`, `(`, then its title as a string literal (test/lex.ts): a title
 // inside a comment, or a `test(...)` written inside a string, is not a declaration.
+// Limit: this proves the declaration exists in the file, not that bun runs it (one moved into an uncalled helper still counts).
 const declares = (source: string, title: string) => lex(source).some((token, i, tokens) =>
   (token.text === "test" || token.text === "measure") && tokens[i + 1]?.text === "(" && tokens[i + 2]?.string === title && tokens[i - 1]?.text !== ".");
 export function checks(markdown: string): { section: string; file: string; title: string }[] {

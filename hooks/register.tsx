@@ -263,7 +263,7 @@ function createController($: EngineInterface, selected: { root: string; placemen
       if (pane && pane.isPlaced !== false) { await $.ui.close({ id: PANE }); selected.placement = undefined; return; }
       // The host rejects an open when another plugin holds the id or a hook refuses it: report that instead of failing the command.
       let opened: { isPlaced?: boolean; reason?: string } | void;
-      try { opened = await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" }); }
+      try { opened = await $.ui.open({ id: PANE, title: "agent-hub" }); }
       catch { selected.placement = "the host refused to open it (another plugin may hold the pane id agent-hub, or a hook refused the open)"; return selected.placement; }
       // An older host resolves nothing; only an explicit refusal is reported.
       selected.placement = opened && opened.isPlaced === false ? note(opened.reason) ?? "the surface did not place it" : undefined;
@@ -288,7 +288,7 @@ function createController($: EngineInterface, selected: { root: string; placemen
   });
 }
 
-/** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional and not native-qualified. */
+/** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional; native qualification per surface is in support-matrix.json. */
 export const register: Register = (on, options) => {
   const settings = signalSettings(options);
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.

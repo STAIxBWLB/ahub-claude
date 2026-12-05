@@ -1,10 +1,11 @@
 import { doctorLines, HELP, paneFix, type HostFacts } from "./doctor.ts";
 import { CompanionError, LIMITS, consoleCommand, bindStatus, parse, projectReading, type Binding, type Reading } from "./status.ts";
-export type ReadCall = { executable: "ahub"; argv: readonly ["--project", string, "status", "--json"]; cwd: string; timeoutMs: number; maxOutputBytes: number };
+export type ReadCall = { executable: string; argv: readonly ["--project", string, "status", "--json"]; cwd: string; timeoutMs: number; maxOutputBytes: number };
 export type Response = { stdout: string; stderr?: string; exitCode: number | null; durationMs?: number };
 export interface Ports {
   /** Canonical session root, supplied by the host, never process.cwd or a fallback. */
   realRoot(): Promise<string>;
+  executable?(): string;
   run(call: ReadCall): Promise<Response>;
   now(): number;
   publish(reading: Reading): void | Promise<void>;
@@ -82,7 +83,8 @@ export class CompanionController {
         if (this.binding && this.binding.root !== root) throw new CompanionError("binding");
         if (await this.ports.realRoot() !== root) throw new CompanionError("binding");
         if (!current()) return;
-        const result = await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });
+        const executable = this.ports.executable?.() ?? "ahub";
+        const result = await this.ports.run({ executable: executable, argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });
         if (!current()) return;
         if (await this.ports.realRoot() !== root) throw new CompanionError("binding");
         if (!current()) return;

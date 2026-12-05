@@ -55,7 +55,7 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(FIXES.unavailable_version).toContain(UPGRADE); expect(FIXES.missing_cli).toContain(UPGRADE);
     expect(ONBOARDING.join(" ")).toContain("ahub up, then /hub refresh");
     expect(doctorLines({ state: "binding" }, {})[1]).toBe("ahub executable: not checked; the project binding was refused, possibly before any read.");
-    expect(Object.keys(FIXES).sort()).toEqual(["binding", "missing_cli", "nonzero", "offline", "oversized", "stale", "timeout", "unavailable_version", "unknown", "unrecognized"]);
+    expect(Object.keys(FIXES).sort()).toEqual(["binding", "invalid_path", "missing_cli", "missing_path", "nonzero", "offline", "oversized", "stale", "timeout", "unavailable_version", "unknown", "unrecognized"]);
   });
   test("a hub older than the contract's since reads as unavailable_version (D5); a newer one and a pre-release of a newer one do not", () => {
     expect(projectReading(raw({}, { version: "0.36.9" }), binding, 1).state).toBe("unavailable_version");

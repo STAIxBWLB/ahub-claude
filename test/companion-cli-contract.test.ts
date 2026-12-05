@@ -72,7 +72,7 @@ test("every status field the reader touches is a listed path, and the closed set
   expect(contract.status["peers.<id>.paused"].values).toEqual(["manual"]);
   expect(contract.status["peers.<id>.paused"].prefixes).toEqual(["budget: "]);
   expect(status).toContain('peer.paused.startsWith("budget: ")');
-  expect(status).toContain('peer.paused !== "manual"');
+  expect(status).toContain('peer.paused === "manual"');
   expect(contract.status["needs.first.level"].values).toContain("act");
   expect(contract.status["needs.first.kind"].presence).toContain("approval");
 });

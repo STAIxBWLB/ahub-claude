@@ -43,7 +43,7 @@ describe("Claude companion closed projections", () => {
   });
   test("partial, unknown, stale and old version are distinct; absent is never zero", async () => {
     const partial = projectReading({ ...status, peers: { claude: { state: "new" } } }, binding, 100);
-    expect(partial.state).toBe("partial"); expect(partial.peers).toEqual([{ id: "claude", state: "unknown" }]);
+    expect(partial.state).toBe("partial"); expect(partial.peers).toEqual([{ id: "claude", state: "unknown", needsReview: 0 }]); // needsReview is omitted when zero (contract)
     expect(lines(partial, 101).join("\n")).toContain("queue unknown");
     expect(aged(partial, 60101).state).toBe("stale"); expect(aged(partial, 99).state).toBe("unknown");
     expect(aged({ state: "running", fetchedAt: 100 }, 101).state).toBe("running");

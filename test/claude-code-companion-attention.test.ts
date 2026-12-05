@@ -49,7 +49,7 @@ test("manual pause, arbitrary paused state and active WIP never imply budget or 
     const reading = projectReading({ ...rawStatus, peers: { codex: { state: "offline", queued: 0, paused, budgetPaused: true } },
       taskWip: { codex: { active: 7 } }, needs: { first: { kind: "offline", level: "watch", peer: "codex", id: 1 } },
     }, binding, 1000);
-    expect(reading.peers?.[0]?.budgetPaused).toBeUndefined(); expect(attentionLines(reading, root, 1000)).toEqual([]);
+    expect(reading.peers?.[0]?.budgetPaused).toBe(paused === undefined || paused === "manual" ? false : undefined); expect(attentionLines(reading, root, 1000)).toEqual([]);
     expect(reading.missing).toContain("offline assigned in_progress");
   }
 });

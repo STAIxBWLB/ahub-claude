@@ -14,11 +14,12 @@ What the companion promises, what each promise does not say, and the tests that 
 # A line holds ids, states and counts, never content
 
 - **Means:** only closed status fields are copied; no task text, note, review body, message, path or log line reaches state or a drawn line.
-- **Does not say:** that peer ids or the project's own folder are not shown: peer ids are, and the folder is part of the console command the pane, the band and `/hub console` print for the person to copy. It never goes to `$.ui.log`.
+- **Does not say:** that peer ids or the project's own folder are not shown: peer ids are, and the folder is part of the console command the pane, the band and `/hub console` print for the person to copy. The folder stays out of logs and opt-in notifications.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: status root stays literal; only counts and peers are copied
   - `test/claude-code-companion-contract.test.ts`: closed projection drops all detail, paths, doing, notes, review bodies and unknown text
   - `test/companion-cli-contract.test.ts`: every status field the reader touches is a listed path, and the closed sets it recognises are the contract's
+  - `test/claude-code-companion-signals.test.ts`: notification text has no project folder and clear or exit cancels sent keys
 
 # One bounded read per refresh, no timer
 
@@ -30,21 +31,25 @@ What the companion promises, what each promise does not say, and the tests that 
   - `test/claude-code-companion-pane.test.ts`: a doctor during a read in flight joins it and schedules no second read
   - `test/surface.test.ts`: no timer, store, env, network or dynamic $ access anywhere under hooks/
 
-# Only the person's own command has effects
+# Only the person's own command can act through the slash-command path
 
 - **Means:** a slash command from any origin but `composer` gets text only, with no read, state or pane change: each command's fixed text (for `/hub doctor`, a note that its live checks run only from the composer), without what the composer adds from live state, such as a pane placement reason and its fix.
-- **Does not say:** that a key press in the pane is checked for origin; only the person can press it.
+- **Does not say:** that effects require a slash command. Pane keys respond to the person's presses, and refresh events can publish an opted-in status summary or raise and cancel opted-in notifications.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: non-composer answers match composer without any process, state or UI effect
   - `test/claude-code-companion-pane.test.ts`: a non-composer origin gets text only and no read
+  - `test/claude-code-companion-signals.test.ts`: registered signals neither reread nor cancel on stale or refused data
 
 # Nothing outlives the session
 
-- **Means:** the last projection and the expanded tool-row ids live in per-session `$.state` only. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. Nothing goes to `$.store` or settings.
-- **Does not say:** that the host forgets a pane's placement, or that nothing reaches the transcript: the help key writes its text with `$.ui.log` when the person presses it (shown to the person, not sent to the model).
+- **Means:** the last projection, expanded tool-row IDs, sent notification keys and status visibility flag live in per-session `$.state`. Settings reloads retain the signal bookkeeping so the companion can clear disabled signals and avoid repeating unchanged notifications. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. On `/clear` and exit, the companion clears its opted-in status summary and requests cancellation of its sent notifications. Nothing goes to `$.store` or settings.
+- **Does not say:** that the host forgets a pane's placement, that the help transcript is erased, or that cancellation can retract a notification already forwarded by the person's notification channel.
 - **Checked by:**
   - `test/claude-code-companion-model-input.test.ts`: clear and real exit clear preseeded compact IDs without a press or prior render
   - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
+  - `test/claude-code-companion-signals.test.ts`: notification text has no project folder and clear or exit cancels sent keys
+  - `test/claude-code-companion-signals.test.ts`: a notification sent during session exit is cancelled when the send completes
+  - `test/claude-code-companion-signals.test.ts`: configuration reload retains sent signals and turning both settings off clears them
   - `test/surface.test.ts`: surface.txt lists exactly the hooks, $ calls, state keys and processes the module uses
 
 # A display fault never reaches a tool result or a turn

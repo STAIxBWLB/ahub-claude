@@ -11,10 +11,10 @@ export const older = (version: string, than: string): boolean => {
   return /^[^+]*-/.test(version) && !than.includes("-");
 };
 export type Binding = { root: string; projectId: string };
-export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";
-export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number; contextMark?: "!" | "!!" };
+export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "invalid_path" | "missing_path" | "timeout" | "nonzero" | "oversized" | "unrecognized";
+export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: boolean; contextUsed?: number; contextMark?: "!" | "!!" };
 export type PermissionAttention = { until: number; peer?: string };
-export type Reading = { state: State; fetchedAt?: number; version?: string; permission?: PermissionAttention; peers?: Peer[]; tasks?: { state: string; count: number }[]; missing?: string[] };
+export type Reading = { state: State; fetchedAt?: number; version?: string; permission?: PermissionAttention; permissionAbsent?: true; peers?: Peer[]; tasks?: { state: string; count: number }[]; missing?: string[] };
 export const SENTENCES: Record<State, string> = {
   running: "Hub reading is current.", stale: "Hub reading is older than 60 seconds. Run /hub refresh.",
   partial: "Some public fields are unavailable; unknown values are not zero.",
@@ -22,7 +22,7 @@ export const SENTENCES: Record<State, string> = {
   unavailable_version: "This hub is older than agent-hub 0.37.0 or cannot supply the companion's public fields.",
   unknown: "Hub status is unknown. Run /hub refresh.",
   binding: "The hub identity does not match the session project binding. Check the selected project and start a new session.",
-  missing_cli: "The ahub executable is unavailable.", timeout: "The ahub read timed out.",
+  missing_cli: "The ahub executable is unavailable.", missing_path: "The ahubPath setting points to no executable.", invalid_path: "The ahubPath setting must be an absolute path to the hub executable.", timeout: "The ahub read timed out.",
   nonzero: "The ahub read failed.", oversized: "The ahub output exceeded the byte limit and was discarded.",
   unrecognized: "The ahub output was not recognized and was discarded.",
 };
@@ -57,10 +57,13 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       if (row.state === "unknown") missing.push("peer.state");
       if (count(peer.queued)) row.queued = peer.queued; else missing.push("peer.queued");
       if (typeof peer.attached === "boolean") row.attached = peer.attached; else missing.push("peer.attached");
-      if (count(peer.needsReview)) row.needsReview = peer.needsReview; else missing.push("peer.needsReview");
+      // The contract emits needsReview only when nonzero (contract/companion-cli-v1.json): absent means 0.
+      if (peer.needsReview === undefined) row.needsReview = 0;
+      else if (count(peer.needsReview)) row.needsReview = peer.needsReview; else missing.push("peer.needsReview");
       // Producer pausedNote emits this exact prefix only for a retained budget record.
       if (typeof peer.paused === "string" && peer.paused.startsWith("budget: ")) row.budgetPaused = true;
-      else if (peer.paused !== "manual") missing.push("peer budget pause");
+      else if (peer.paused === "manual" || peer.paused === undefined && ["idle", "busy", "offline"].includes(row.state)) row.budgetPaused = false;
+      else missing.push("peer budget pause");
       // Optional by contract (ahub 0.40.0): only a fresh fraction is shown; anything else adds nothing and is not "partial".
       // The percent is rounded for display; the marks come from the fraction itself, so 0.699 shows "ctx 70%" with no mark.
       const context = object(peer.context) ? peer.context : undefined;
@@ -81,9 +84,10 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
   } else missing.push("tasks");
   // needs.first is one closed highest-priority item, never a permission inventory.
   const first = object(raw.needs) && object(raw.needs.first) ? raw.needs.first : undefined;
-  if (first?.kind === "approval" && first.level === "act" && count(first.until) && first.until > fetchedAt
+  if (object(raw.needs) && raw.needs.first === undefined) result.permissionAbsent = true;
+  if (first?.kind === "approval" && first.level === "act" && count(first.until)
     && (first.peer === undefined || scalar(first.peer))) {
-    result.permission = { until: first.until, ...(typeof first.peer === "string" ? { peer: first.peer } : {}) };
+    if (first.until > fetchedAt) result.permission = { until: first.until, ...(typeof first.peer === "string" ? { peer: first.peer } : {}) };
   }
   missing.push("offline assigned in_progress");
   // Only status counts are admitted. No board or global project inventory is requested.
@@ -107,6 +111,8 @@ export const FIXES: Partial<Record<State, string>> = {
   stale: "/hub refresh", unknown: "/hub refresh", timeout: "/hub refresh", nonzero: "/hub refresh", unrecognized: "/hub refresh", oversized: "/hub refresh",
   offline: "In a terminal, in this project's folder: ahub up", missing_cli: `In a terminal: ${UPGRADE}, so that the ahub executable is on PATH, then /hub refresh.`,
   unavailable_version: `In a terminal: ${UPGRADE}; the running hub keeps its old version until you stop it and start it again with ahub up; then /hub refresh.`, binding: "Start a new Claude Code session in the project folder.",
+  missing_path: "Correct ahubPath in the plugin configuration or clear it to use PATH.",
+  invalid_path: "In the plugin configuration, set ahubPath to an absolute executable path or clear it to use PATH.",
 };
 export const ONBOARDING = [
   "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",

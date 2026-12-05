@@ -23,8 +23,10 @@ export function freshReading(reading: Reading, now: number): boolean {
 export function statusSummary(reading: Reading, now: number): string | undefined {
   if (!freshReading(reading, now)) return;
   const peers = reading.peers;
-  const active = peers?.filter(peer => peer.attached ?? peer.state !== "offline").length;
-  const reviews = reading.tasks?.find(task => task.state === "in_review")?.count;
+  // Active as the hub counts it: not detached and idle, busy or paused. A peer of unknown state leaves the count unknown.
+  const active = peers?.some(peer => peer.state === "unknown") ? undefined : peers?.filter(peer => peer.attached !== false && peer.state !== "offline").length;
+  // The count map lists only states with tasks, so a valid map without in_review means 0.
+  const reviews = reading.tasks && (reading.tasks.find(task => task.state === "in_review")?.count ?? 0);
   const held = peers?.every(peer => peer.needsReview !== undefined)
     ? peers.reduce((total, peer) => total + peer.needsReview!, 0)
     : undefined;
@@ -46,7 +48,8 @@ export function notificationText(key: string): string {
 }
 
 export function knownAbsent(reading: Reading, key: string, now: number): boolean {
-  if (key === "permission") return reading.permissionAbsent === true || (reading.permission?.until ?? Infinity) <= now;
+  // needs.first is only the first approval: its expiry says nothing about the others, so only its absence proves none.
+  if (key === "permission") return reading.permissionAbsent === true;
   if (!reading.peers) return false;
   const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
   const peer = reading.peers.find(row => row.id === id);

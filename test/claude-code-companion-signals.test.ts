@@ -73,6 +73,8 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
       drawing = name === "AbovePrompt";
       try { return await hooks.get(name)!(host, event, () => undefined); } finally { drawing = false; }
     },
+    // Signals run after the hook returns; one macrotask lets the fake host's settled effects finish.
+    settle: () => new Promise(resolve => setTimeout(resolve, 0)),
     argv, statuses, raised, cleared, messages, writes,
     refuseSignals: (refuse: boolean) => { refuseSignals = refuse; },
     holdStatus: (gate: Promise<void> | undefined) => { statusGate = gate; },
@@ -161,6 +163,7 @@ test("a notification sent during session exit is cancelled when the send complet
   await host.invoke("session.end", { reason: "exit" });
   finish(true);
   await starting;
+  await host.settle();
   expect(host.cleared).toEqual(["held:codex"]);
 });
 
@@ -196,31 +199,59 @@ test("configuration reload retains sent signals and turning both settings off cl
   expect(host.cleared).toEqual(["held:codex"]);
 });
 
-test("partial evidence preserves sent keys and a refused cancellation is retried", async () => {
+test("partial evidence preserves sent keys; a cancel no host takes still lets the fact rise again", async () => {
   const clock = Date.now;
-  let now = 100000, cancellations = 0;
+  let now = 100000;
   try {
     Date.now = () => now;
-    const host = fixture(enabled, () => true, () => ++cancellations !== 1);
+    // A terminal has no notification host: every cancel answers isSent false.
+    const host = fixture(enabled, () => true, () => false);
     const base = { cwd: root, projectId: "fixture", version: "0.52.0", tasks: {} };
-    host.replace({ ...base, peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, needs: { first: { kind: "approval", level: "act", until: now + 10000 } } });
-    await host.invoke("session.start");
+    const pending = () => ({ ...base, peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, needs: { first: { kind: "approval", level: "act", until: now + 10000 } } });
+    host.replace(pending());
+    await host.invoke("session.start"); await host.settle();
     expect(host.raised).toEqual(["held:codex", "budget:codex", "permission"]);
     for (const partial of [{ ...base }, { ...base, peers: { codex: { state: "paused", needsReview: "unknown" } }, needs: { first: { kind: "approval", level: "act" } } }]) {
       host.replace(partial);
       now += 1000;
-      await host.invoke("turn.complete");
+      await host.invoke("turn.complete"); await host.settle();
       expect(host.cleared).toEqual([]);
     }
+    // An expired first approval proves nothing about later ones: the permission notification stays.
+    host.replace({ ...pending(), needs: { first: { kind: "approval", level: "act", until: now } } });
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.cleared).toEqual([]);
     // The contract omits needsReview when it is zero: an idle peer without it has cleared its held deliveries.
     host.replace({ ...base, peers: { codex: { state: "idle" } }, needs: {} });
     now += 1000;
-    await host.invoke("turn.complete");
+    await host.invoke("turn.complete"); await host.settle();
     expect(host.cleared).toEqual(["held:codex", "budget:codex", "permission"]);
+    host.replace(pending());
     now += 1000;
-    await host.invoke("turn.complete");
-    expect(host.cleared).toEqual(["held:codex", "budget:codex", "permission", "held:codex"]);
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.raised).toEqual(["held:codex", "budget:codex", "permission", "held:codex", "budget:codex", "permission"]);
   } finally { Date.now = clock; }
+});
+
+test("a notification that never settles does not hold the turn open", async () => {
+  const clock = Date.now;
+  let now = 100000;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => new Promise<boolean>(() => {}));
+    await host.invoke("session.start");
+    expect(host.raised).toEqual(["held:codex"]);
+    now += 1000;
+    expect(await host.invoke("turn.complete")).toBeUndefined();
+    expect(host.argv).toHaveLength(2);
+    expect(host.reading()?.fetchedAt).toBe(now);
+  } finally { Date.now = clock; }
+});
+
+test("the summary counts a hub without reviews as 0 and a peer of unknown state as unknown", () => {
+  expect(statusSummary({ ...reading, tasks: [] }, 100)).toContain("· 0 review ·");
+  expect(statusSummary({ ...reading, peers: [...reading.peers!, { id: "x", state: "unknown", needsReview: 0 }] }, 100)).toContain("?/2 peers");
 });
 
 test("doctor points a missing configured executable back to ahubPath", async () => {

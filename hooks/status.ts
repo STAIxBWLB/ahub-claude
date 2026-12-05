@@ -87,8 +87,7 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
   if (object(raw.needs) && raw.needs.first === undefined) result.permissionAbsent = true;
   if (first?.kind === "approval" && first.level === "act" && count(first.until)
     && (first.peer === undefined || scalar(first.peer))) {
-    if (first.until <= fetchedAt) result.permissionAbsent = true;
-    else result.permission = { until: first.until, ...(typeof first.peer === "string" ? { peer: first.peer } : {}) };
+    if (first.until > fetchedAt) result.permission = { until: first.until, ...(typeof first.peer === "string" ? { peer: first.peer } : {}) };
   }
   missing.push("offline assigned in_progress");
   // Only status counts are admitted. No board or global project inventory is requested.

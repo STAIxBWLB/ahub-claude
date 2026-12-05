@@ -74,7 +74,9 @@ async function reconcileSignals($: EngineInterface, settings: SignalSettings, si
       // With notify on, only a fresh reading that proves the fact gone cancels; unknown data keeps the notification.
       if (settings.notify !== "off" && !(fresh && knownAbsent(reading, key, now))) continue;
       try {
-        if ((await $.ui.cancelNotify(key))?.isSent) sent.notified = sent.notified.filter(other => other !== key);
+        // isSent false means no host holds it (a terminal): nothing to take back, and the fact may rise again.
+        await $.ui.cancelNotify(key);
+        sent.notified = sent.notified.filter(other => other !== key);
       } catch { /* Kept, so a later event retries the cancellation. */ }
     }
     for (const [key] of raised) {
@@ -98,9 +100,7 @@ async function retireSignals($: EngineInterface, settings: SignalSettings, signa
   }
   if (settings.notify !== "off") return;
   for (const key of [...sent.notified]) {
-    try {
-      if ((await $.ui.cancelNotify(key))?.isSent) { sent.notified = sent.notified.filter(other => other !== key); signals.dirty = true; }
-    } catch { /* Retried by a later event. */ }
+    try { await $.ui.cancelNotify(key); sent.notified = sent.notified.filter(other => other !== key); signals.dirty = true; } catch { /* Retried by a later event. */ }
   }
 }
 
@@ -108,7 +108,7 @@ async function clearSignals($: EngineInterface, signals: SessionSignals): Promis
   const sent = await sentSignals($, signals), before = JSON.stringify(sent);
   const remaining: string[] = [];
   for (const key of sent.notified) {
-    try { if (!(await $.ui.cancelNotify(key))?.isSent) remaining.push(key); } catch { remaining.push(key); }
+    try { await $.ui.cancelNotify(key); } catch { remaining.push(key); }
   }
   sent.notified = remaining;
   if (sent.showingStatus) {
@@ -143,8 +143,8 @@ function createController($: EngineInterface, selected: { root: string; placemen
       const epoch = signals.epoch();
       await $.state.set(READING, reading);
       const run = signals.queue.then(() => reconcileSignals($, settings, signals, reading, selected.root, epoch));
+      // Not awaited: a notification channel that never settles must not hold a turn or tool result open.
       signals.queue = run.catch(() => { /* Optional signals cannot invalidate the reading. */ });
-      await signals.queue;
     },
     toggle: async () => {
       // A pane waiting undrawn (isPlaced false) is retried, not closed: the person's open is what seats it.

@@ -304,7 +304,7 @@ describe("#8 per-peer context occupancy", () => {
   const withContext = (context: unknown) => ({ ...status, peers: { claude: { ...status.peers.claude, ...(context === undefined ? {} : { context }) } } });
   const peerLine = (reading: Reading) => lines(reading, reading.fetchedAt!).find(line => /^\S claude: /.test(line))!;
   test("a fresh reading renders a whole percent with ! from 70% and !! from 90% (AC1)", () => {
-    for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
+    for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0.145, "; ctx 15%;"], [0.285, "; ctx 29%;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
       const reading = projectReading(withContext({ used, freshness: "fresh" }), binding, 100);
       expect(reading.peers![0]!.contextUsed).toBe(Number(/ctx (\d+)%/.exec(text)![1]));
       expect(peerLine(reading)).toContain(text);
@@ -323,7 +323,7 @@ describe("#8 per-peer context occupancy", () => {
   });
   test("a fresh context reading is not drawn once the reading has aged to stale or unknown (AC2)", () => {
     const reading = projectReading(withContext({ used: 0.91, freshness: "fresh" }), binding, 100);
-    const peer = (now: number) => lines(reading, now).find(line => line.startsWith("claude:"))!;
+    const peer = (now: number) => lines(reading, now).find(line => /^\S claude: /.test(line))!;
     expect(peer(100)).toContain("ctx 91% !!");
     expect(peer(100 + 60001)).not.toContain("ctx"); expect(peer(50)).not.toContain("ctx");
   });

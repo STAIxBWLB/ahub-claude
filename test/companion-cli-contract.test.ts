@@ -105,7 +105,10 @@ test("a run of the reader on a complete status touches only listed paths", async
   const raw = { cwd: root, projectId: "p_contract", version: "0.52.0", tasks: { in_review: 1, in_progress: 2 },
     needs: { state: "act", act: 1, watch: 0, first: { kind: "approval", level: "act", until: Date.now() + 60000, peer: "claude" } },
     peers: { claude: { state: "idle", queued: 1, attached: true, needsReview: 1, paused: "budget: tokens", pullOnly: false, context: { used: 0.91, freshness: "fresh" }, detached: { cause: "x", command: "y" } } } };
-  const touched = touchedPaths(value => { const binding = bindStatus(value, root); return projectReading(value, binding, Date.now()); }, raw);
+  // Every branch of the context and peer readers: fresh, stale, unknown, malformed, absent.
+  const variants = [raw, ...[{ used: 0.5, freshness: "stale" }, { used: 0.5, freshness: "unknown" }, { used: null, freshness: "fresh" }, "0.5", undefined].map(context =>
+    ({ ...raw, peers: { claude: { ...raw.peers.claude, context }, gone: { state: "offline" } }, needs: { state: "watch" } }))];
+  const touched = new Set(variants.flatMap(variant => [...touchedPaths(value => { const binding = bindStatus(value, root); return projectReading(value, binding, Date.now()); }, variant)]));
   const unlisted = [...touched].filter(unlistedPath);
   expect(unlisted, `hooks/status.ts reads paths the contract does not list: ${unlisted.join(", ")}; add them to the contract (agent-hub docs/contracts) or stop reading them`).toEqual([]);
   expect(touched).toContain("peers.<id>.context.used");

@@ -61,7 +61,7 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       // The percent is rounded for display; the marks come from the fraction itself, so 0.699 shows "ctx 70%" with no mark.
       const context = object(peer.context) ? peer.context : undefined;
       if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) {
-        row.contextUsed = Math.round(context.used * 100);
+        row.contextUsed = Math.round(Number((context.used * 100).toFixed(6)));
         if (context.used >= 0.9) row.contextMark = "!!"; else if (context.used >= 0.7) row.contextMark = "!";
       }
       return row;
@@ -110,7 +110,8 @@ export type Row = { text: string; tone?: "warning" | "dim" | "heading" };
 const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", "="], ["Offline", "x"], ["Unknown", "?"]] as const;
 const groupOf = (p: Peer, fresh: boolean, permissionPeer?: string): number => fresh && ((p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer) ? 0
   : p.state === "busy" ? 1 : p.state === "idle" ? 2 : p.state === "paused" ? 3 : p.state === "offline" ? 4 : 5;
-const peerText = (p: Peer, glyph: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}`;
+// Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
+const peerText = (p: Peer, glyph: string, fresh: boolean) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}`;
 /** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint.
  * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone. */
 export function paneRows(reading: Reading, now: number, root = ""): Row[] {
@@ -126,7 +127,7 @@ export function paneRows(reading: Reading, now: number, root = ""): Row[] {
     const peers = (view.peers ?? []).filter(p => groupOf(p, fresh, permission?.peer) === index);
     const lone = index === 0 && permission && !peers.some(p => p.id === permission.peer) ? [{ text: `${glyph} Permission request awaits you.`, tone: "warning" as const }] : [];
     if (!peers.length && !lone.length) return;
-    rows.push({ text: title, tone: "heading" }, ...lone, ...peers.map(p => ({ text: peerText(p, glyph), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
+    rows.push({ text: title, tone: "heading" }, ...lone, ...peers.map(p => ({ text: peerText(p, glyph, fresh), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
     if (index === 0 && root.startsWith("/")) rows.push({ text: `In a terminal: ${consoleCommand(root)}`, tone: "warning" });
   });
   if (view.tasks?.length) rows.push({ text: `Tasks: ${view.tasks.map(t => `${t.state} ${t.count}`).join(", ")}` });

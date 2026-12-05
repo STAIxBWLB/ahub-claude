@@ -25,6 +25,9 @@ export class CompanionController {
   private pending = false;
   private lastStart = -Infinity;
   private last: Reading = { state: "unknown" };
+  /** The generation each was made under: doctor never reuses a reading or joins a read that clear or reset retired. */
+  private lastGeneration = -1;
+  private flightGeneration = -1;
   constructor(private readonly ports: Ports) {}
   disable(): void { this.enabled = false; this.generation++; this.pending = false; this.binding = undefined; }
   /** Retire the old conversation without forgetting its established project owner or reviving an exit. */
@@ -35,12 +38,13 @@ export class CompanionController {
     const answer = commandText(argument, root);
     if (origin !== "composer" || !this.enabled) return answer;
     const note = argument === "" ? await this.ports.toggle() : undefined;
-    // Doctor joins a read in flight instead of queueing another, so it costs at most one read.
-    // Doctor joins a read in flight, or reuses a reading under a second old (by when it arrived), or reads once.
-    const recent = this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
-    if (argument === "doctor") await (this.flight ?? (recent ? undefined : this.refresh()));
+    // Doctor joins a current read in flight, or reuses a current reading under a second old (by when it arrived), or reads once.
+    // A retired flight is not joined bare: refresh() marks it pending, so its finally runs the current read and doctor waits for that.
+    const recent = this.lastGeneration === this.generation && this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
+    const joinable = this.flight && this.flightGeneration === this.generation ? this.flight : undefined;
+    if (argument === "doctor") await (joinable ?? (recent ? undefined : this.refresh()));
     else if (argument === "" || argument === "refresh") await this.refresh();
-    if (argument === "doctor") return doctorLines(this.last, await this.ports.hostFacts?.() ?? {}).join("\n");
+    if (argument === "doctor") return doctorLines(this.lastGeneration === this.generation ? this.last : { state: "unknown" }, await this.ports.hostFacts?.() ?? {}).join("\n");
     return note ? `${answer} The pane is not shown yet: ${note}` : answer;
   }
   event(kind: "session.start" | "turn.end" | "tool.done", toolName?: string): Promise<void> {
@@ -74,9 +78,9 @@ export class CompanionController {
         if (await this.ports.realRoot() !== root) throw new CompanionError("binding");
         if (!current()) return;
         this.binding = binding;
-        if (current()) { this.last = projection; await this.ports.publish(projection); }
+        if (current()) { this.last = projection; this.lastGeneration = generation; await this.ports.publish(projection); }
       } catch (error) {
-        if (current()) { this.last = { state: error instanceof CompanionError ? error.state : "unknown" }; await this.ports.publish(this.last); }
+        if (current()) { this.last = { state: error instanceof CompanionError ? error.state : "unknown" }; this.lastGeneration = generation; await this.ports.publish(this.last); }
       }
     };
     const flight = read().finally(async () => {
@@ -88,6 +92,7 @@ export class CompanionController {
       if (again) await this.refresh();
     });
     this.flight = flight;
+    this.flightGeneration = generation;
     return flight;
   }
 }

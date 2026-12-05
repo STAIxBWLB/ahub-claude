@@ -26,7 +26,7 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
   if (r.state === "offline") out.push(`Hub: not running for this project. Fix: ${FIXES.offline}`);
   else if (reached(r)) out.push("Hub: running.");
   else if (r.state !== "missing_cli" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);
-  out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).`
+  out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).${r.state === "unavailable_version" ? ` Fix: ${FIXES.unavailable_version}` : ""}`
     : older(r.version, MIN_AHUB) ? `Hub version: ${r.version}, older than ${MIN_AHUB}. Fix: ${FIXES.unavailable_version}`
     : `Hub version: ${r.version} (contract companion-cli-v1, ${MIN_AHUB} or later).`);
   out.push(r.state === "binding" ? `Project binding: refused; the hub's folder or project id is not this session's. Fix: ${FIXES.binding}`
@@ -35,7 +35,10 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
   out.push(!cc ? "Claude Code: version unknown. Check: claude --version in a terminal."
     : older(cc, DECLARED_CLAUDE_CODE) ? `Claude Code ${cc}: older than the declared types (${DECLARED_CLAUDE_CODE}); some views may not draw. Fix: claude update in a terminal.`
     : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);
-  out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: widen the terminal to 144 columns or more, or close another pane, then /hub.` : "Pane: no placement problem reported.");
+  // The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface).
+  const paneFix = !facts.paneNote ? "" : /^no-surface/.test(facts.paneNote) ? "attach a terminal or desktop session that shows panes, then /hub."
+    : /column/i.test(facts.paneNote) ? "widen the terminal to the width the reason names, or close another pane, then /hub." : "do what the reason above names, then /hub.";
+  out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: ${paneFix}` : "Pane: no placement problem reported.");
   if (facts.settings) out.push(`Settings: ${facts.settings.join(", ")}.`);
   return out;
 }

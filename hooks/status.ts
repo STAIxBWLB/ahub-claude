@@ -102,7 +102,7 @@ export const UPGRADE = "bun add -g @staix/agent-hub@latest";
 export const FIXES: Partial<Record<State, string>> = {
   stale: "/hub refresh", unknown: "/hub refresh", timeout: "/hub refresh", nonzero: "/hub refresh", unrecognized: "/hub refresh", oversized: "/hub refresh",
   offline: "In a terminal: ahub up", missing_cli: `In a terminal: ${UPGRADE}, so that the ahub executable is on PATH, then /hub refresh.`,
-  unavailable_version: `In a terminal: ${UPGRADE}, then /hub refresh.`, binding: "Start a new Claude Code session in the project folder.",
+  unavailable_version: `In a terminal: ${UPGRADE}; the running hub keeps its old version until you stop it and start it again with ahub up; then /hub refresh.`, binding: "Start a new Claude Code session in the project folder.",
 };
 export const ONBOARDING = [
   "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",

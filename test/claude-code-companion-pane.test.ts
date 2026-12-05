@@ -102,7 +102,9 @@ describe("R3 /hub doctor and /hub help", () => {
     expect(doctorLines(reading, { claudeCode: "2.1.300" }).some(line => line.startsWith("Claude Code 2.1.300: older than the declared types"))).toBe(true);
     expect(doctorLines(reading, { claudeCode: "2.1.300" }).find(line => line.startsWith("Claude Code 2.1.300"))).toContain("Fix: claude update in a terminal.");
     expect(doctorLines(reading, { claudeCode: "bad\nversion" })).toContain("Claude Code: version unknown. Check: claude --version in a terminal.");
-    expect(doctorLines(reading, { paneNote: "terminal narrower than 144 columns" })).toContain("Pane: not shown: terminal narrower than 144 columns. Fix: widen the terminal to 144 columns or more, or close another pane, then /hub.");
+    expect(doctorLines(reading, { paneNote: "terminal narrower than 144 columns" })).toContain("Pane: not shown: terminal narrower than 144 columns. Fix: widen the terminal to the width the reason names, or close another pane, then /hub.");
+    expect(doctorLines(reading, { paneNote: "no-surface: nothing draws" }).at(-1)).toContain("Fix: attach a terminal or desktop session that shows panes, then /hub.");
+    expect(doctorLines({ state: "unavailable_version" }, {}).find(line => line.startsWith("Hub version"))).toContain("Fix: In a terminal:");
     expect(doctorLines({ state: "unknown" }, {})[1]).toContain("Fix: /hub refresh");
   });
   test("a doctor during a read in flight joins it and schedules no second read", async () => {
@@ -125,6 +127,19 @@ describe("R3 /hub doctor and /hub help", () => {
     await h.controller.refresh();
     const text = await h.controller.command("doctor", "composer", root);
     expect(h.calls).toHaveLength(1); expect(text).toContain("Hub: running.");
+  });
+  test("doctor never reuses a reading or joins a read that clear retired", async () => {
+    let clock = 10000, release!: (value: Response) => void;
+    const calls: number[] = [];
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: () => { calls.push(clock); return calls.length === 1 ? new Promise<Response>(resolve => { release = resolve; }) : Promise.resolve(ok(raw({ fresh: peer("idle") }))); } });
+    const first = controller.refresh();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    controller.clearSession();
+    const doctor = controller.command("doctor", "composer", root);
+    release(ok(raw({ retired: peer("idle") }))); await first;
+    const text = await doctor;
+    expect(calls).toHaveLength(2); expect(text).toContain("Hub: running.");
   });
   test("a doctor right after a slow read reuses it: recency counts from when the reading arrived", async () => {
     let clock = 10000;

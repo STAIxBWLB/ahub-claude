@@ -3,7 +3,7 @@
 ## Unreleased
 
 - The pane groups peers by what they need: needs you (held deliveries, budget pause, a pending permission) first, then working, idle, paused, offline, unknown, each with a glyph. The header shows the hub version, state and reading age; each failure state puts its fix on its own line; offline and a missing executable add a short onboarding (#4 R2, R3).
-- Pane keys while it has focus: `r` refresh (one bounded read), `c` print the console command to the transcript, `h` help. `/hub` says why an opened pane is not shown.
+- Pane keys while it has focus: `r` refresh (one bounded read), `h` help; the pane shows the console command as a row (never logged; `/hub console` prints it). `/hub` says why an opened pane is not shown.
 - `/hub doctor` (one bounded read at most, your own command only) and `/hub help`.
 - A hub older than agent-hub 0.37.0 (the contract's `since`) now reads as `unavailable_version` (#4 D5).
 

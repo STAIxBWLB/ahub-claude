@@ -90,7 +90,11 @@ export function forbidden(sources: Map<string, string>): string[] {
       && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$)).*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
       && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
       ? [report(token.line, "import outside hooks/")] : []);
-    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")] : []);
+    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")]
+      : token.text === "//!" ? [report(token.line, "comment holding code delimiters")] : []);
+    // A dynamic import or require takes one plain string literal, so the specifier rule below always sees it.
+    const dynamic = tokens.flatMap((token, i) => (token.text === "import" || token.text === "require") && tokens[i + 1]?.text === "("
+      && !(tokens[i + 2]?.string !== undefined && tokens[i + 3]?.text === ")") ? [report(token.line, "import outside hooks/")] : []);
     const escapes = tokens.flatMap((token, i) => token.escaped && (tokens[i - 2]?.text === "on" || tokens[i - 2]?.text === "key" || tokens[i - 2]?.text === "plugin")
       ? [report(token.line, "escaped name")] : []);
     // A state reference is never spread into another object: { ...READING, key: "x" } would make a key the ledger cannot see.
@@ -145,7 +149,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? /^[A-Za-z][\w-]*$/.test(tokens[i - 3 + k]?.string ?? "") : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes, ...imports, ...unterminated];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes, ...imports, ...unterminated, ...dynamic];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -207,7 +211,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['import { later } from "../scripts/timer.ts";', "import outside hooks/"], ['import { later } from "./sub/../../timer.ts";', "import outside hooks/"],
     ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "unterminated string"],
     ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"],
-    ['function f() { const READING = { plugin: "other", key: "x" }; return $.state.get(READING); }', "state reference used elsewhere"]] as const) {
+    ['function f() { const READING = { plugin: "other", key: "x" }; return $.state.get(READING); }', "state reference used elsewhere"],
+    ["const m = await import(`./${name}.js`);", "import outside hooks/"], ["const m = await import(spec);", "import outside hooks/"],
+    ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "comment holding code delimiters"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

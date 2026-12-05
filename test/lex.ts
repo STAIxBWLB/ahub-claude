@@ -25,7 +25,14 @@ export function lex(input: string): Token[] {
     const c = source[i]!;
     if (c === "\n") { line++; i++; continue; }
     if (/\s/.test(c)) { i++; continue; }
-    if (source.startsWith("//", i)) { while (i < source.length && source[i] !== "\n") i++; continue; }
+    if (source.startsWith("//", i)) {
+      // A "//" in JSX text is text, not a comment, and may be followed by a live {expression}. The lexer cannot tell
+      // them apart, so a line comment holding a brace or a closing tag is kept as a marker token the scans refuse.
+      const start = i;
+      while (i < source.length && source[i] !== "\n") i++;
+      if (/[{}]|<\//.test(source.slice(start, i))) push("//!", line);
+      continue;
+    }
     if (source.startsWith("/*", i)) { const end = source.indexOf("*/", i + 2); const stop = end < 0 ? source.length : end + 2; line += source.slice(i, stop).split("\n").length - 1; i = stop; continue; }
     if (c === '"' || c === "'") {
       // An escape is not decoded: the token is marked, and the scans refuse an escaped string where a name is expected.

@@ -1,0 +1,142 @@
+import { expect, test } from "bun:test";
+// Keep the host-only TSX modules outside the Bun project compiler's non-JSX universe.
+const activityModule = new URL("../hooks/activity.ts", import.meta.url).href;
+const { activityLines, closeRow, EMPTY, MAX_ROWS, openRow, viewRows } = await import(activityModule);
+
+type Handler = (host: any, event: any, next: (event: any) => Promise<any>) => any;
+type Hook = { name: string; matcher?: Record<string, unknown>; handler: Handler };
+const root = "/fixture/activity";
+const P = "mcp__plugin_agent-hub_agent-hub__";
+const PRIVATE_INPUTS: Record<string, any> = {
+  hub_review: { id: 5, verdict: "approved", note: "PRIVATE_NOTE", path: "/PRIVATE/path" },
+  hub_task_done: { id: 6, summary: "PRIVATE_SUMMARY", refs: { pr: "PRIVATE_PR", paths: ["PRIVATE_FILE"] } },
+  hub_send: { to: ["codex", "kimi"], text: "PRIVATE_MESSAGE", reply_to: "PRIVATE_REPLY" },
+  hub_delivery_done: { delivery_id: "PRIVATE_DELIVERY" },
+  hub_remember: { kind: "fail", text: "PRIVATE_MEMORY", id: 9 },
+};
+function elements() { Object.defineProperty(globalThis, "h", { configurable: true, value: (type: unknown, props: any, ...children: unknown[]) => ({ type, props: props ?? {}, children }) }); }
+function texts(tree: any): string[] {
+  if (!tree || typeof tree !== "object") return typeof tree === "string" ? [tree] : [];
+  return [...(tree.type === "Text" ? tree.children.filter((c: unknown) => typeof c === "string") : []), ...(tree.children ?? []).flatMap((c: any) => Array.isArray(c) ? c.flatMap(texts) : texts(c))];
+}
+async function fake(options: Record<string, unknown>) {
+  const hooks: Hook[] = [];
+  const on = (name: string, matcher: any, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher } : {}), handler: handler ?? matcher });
+  const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
+  const state = new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
+  let failState = false;
+  const keyOf = (ref: any) => `${ref.plugin}.${ref.key}`;
+  const forbidden = () => { throw new Error("forbidden host operation"); };
+  const host = {
+    session: { root: async () => root, version: async () => ({ version: "2.1.337" }) }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
+    command: { register: async () => {} },
+    process: { run: async (argv: string[]) => { runs.push(argv); return { stdout: JSON.stringify({ cwd: root, projectId: "p", version: "0.52.0", peers: {}, tasks: {} }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false }; } },
+    state: {
+      get: async (ref: any) => { if (failState && ref.key === "activity") throw new Error("state fault"); const f = state.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 }; },
+      set: async (ref: any, value: unknown, o?: { ifVersion?: number }) => {
+        if (failState && ref.key === "activity") throw new Error("state fault");
+        const k = keyOf(ref), v = state.get(k)?.version ?? 0;
+        if (o?.ifVersion !== undefined && o.ifVersion !== v) return { isSet: false, version: v };
+        state.set(k, { value: structuredClone(value), version: v + 1 }); return { isSet: true, version: v + 1 };
+      },
+    },
+    ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden },
+    store: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }), prompt: new Proxy({}, { get: forbidden }),
+  };
+  async function dispatch(name: string, event: any, core: (e: any) => any = e => e): Promise<any> {
+    const sel = hooks.filter(h => h.name === name && (!h.matcher || Object.entries(h.matcher).every(([k, v]) => event[k] === v)));
+    const run = (i: number, v: any): any => i === sel.length ? core(v) : sel[i]!.handler(host, v, n => run(i + 1, n));
+    return run(0, event);
+  }
+  const call = (tool: string, n: number, core: (e: any) => any = () => ({ result: { content: [{ type: "text", text: "PRIVATE_OUTPUT" }] }, text: "PRIVATE_TEXT", ref: "PRIVATE_REF" }), extra: Record<string, unknown> = {}) =>
+    dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core);
+  const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
+  return { hooks, state, runs, dispatch, call, pane, activity: () => state.get("agent-hub-companion.activity")?.value, fail: (v: boolean) => { failState = v; } };
+}
+
+test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  let n = 0;
+  for (const tool of Object.keys(PRIVATE_INPUTS)) await host.call(tool, n++);
+  await host.call("hub_send", n++, () => ({ result: "PRIVATE_ERR", text: "PRIVATE_ERR_TEXT", ref: "r", isError: true }));
+  const pane = await host.pane();
+  const rows = host.activity().rows.map((r: any) => r.tool);
+  expect(rows).toEqual(["hub_review", "hub_task_done", "hub_send", "hub_delivery_done", "hub_remember", "hub_send"]);
+  expect(pane.some(t => t.startsWith("hub_review #5: returned (requested approved)"))).toBe(true);
+  expect(pane.some(t => t.startsWith("hub_task_done #6: returned"))).toBe(true);
+  expect(pane.some(t => t.startsWith("hub_send: error (requested to codex, kimi)"))).toBe(true);
+  expect(pane.some(t => t.startsWith("hub_remember: returned"))).toBe(true); // name only, its id is not read
+  expect(pane[0]).toContain("1 hub call error");
+  expect(JSON.stringify([...host.state.values()]) + pane.join("\n")).not.toContain("PRIVATE");
+});
+
+test("AC2: folding, running-row rule and +N marks at 12 rows with 0, 6 and 20 calls still running", () => {
+  for (const running of [0, 6, 20]) {
+    let a = EMPTY, t = 0;
+    for (let i = 0; i < running; i++) a = openRow(a, { tool: "hub_send", to: [`p${i}`] }, `run_${i}`, t++);
+    for (let i = 0; i < 30; i++) { a = openRow(a, { tool: "hub_task_done", task: i + 1 }, `done_${i}`, t++); a = closeRow(a, `done_${i}`, "returned", t++); }
+    const view = viewRows(a.rows);
+    const shownRunning = view.filter((v: any) => v.row.state === "running");
+    expect(view.length).toBe(MAX_ROWS);
+    expect(shownRunning.length).toBe(Math.min(running, MAX_ROWS / 2));
+    expect(a.rows.filter((r: any) => r.state === "running").length).toBe(running); // never evicted
+    if (running === 20) expect(shownRunning.at(-1).more).toBe(14); else expect(view.some((v: any) => v.more)).toBe(false);
+    expect(view.at(-1).row.task).toBe(30); // newest finished kept
+  }
+  // Consecutive equal finished rows fold into the newest; different task or recipients do not.
+  let a = EMPTY;
+  for (let i = 0; i < 5; i++) { a = openRow(a, { tool: "hub_send", to: ["codex"] }, `s${i}`, i); a = closeRow(a, `s${i}`, "returned", i + 1); }
+  a = openRow(a, { tool: "hub_send", to: ["kimi"] }, "k", 9); a = closeRow(a, "k", "returned", 10);
+  a = openRow(a, { tool: "hub_send", to: ["kimi"] }, "k2", 11); a = closeRow(a, "k2", "error", 12);
+  expect(a.rows.map((r: any) => [r.to[0], r.state, r.folded ?? 0])).toEqual([["codex", "returned", 4], ["kimi", "returned", 0], ["kimi", "error", 0]]);
+  expect(activityLines(a, 20).rows[0]).toStartWith("hub_send: returned (requested to codex) +4");
+  expect(a.errors).toBe(1);
+});
+
+test("AC3: row faults are caught and results pass through byte-equal; interruption is rethrown unchanged", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  const result = { result: { nested: ["x", 1] }, text: "t", ref: "r" };
+  host.fail(true);
+  expect(await host.call("hub_send", 1, () => result)).toBe(result);
+  host.fail(false);
+  const boom = new Error("interrupted");
+  await expect(host.call("hub_review", 2, () => { throw boom; })).rejects.toBe(boom);
+  expect(host.activity().rows.at(-1).state).toBe("interrupted");
+  const deny = { deny: "no" };
+  expect(await host.call("hub_send", 3, () => deny)).toBe(deny);
+});
+
+test("AC4/AC5: off stores nothing, pane unchanged, and on/off make the same process.run calls", async () => {
+  elements();
+  const panes: string[][] = [], runs: unknown[][] = [];
+  for (const options of [{}, { activityRows: "off" }, { activityRows: "on" }]) {
+    const host = await fake(options); await host.dispatch("session.start", {});
+    await host.call("hub_send", 1); await host.call("hub_task_done", 2);
+    await host.dispatch("session.end", { reason: "clear" });
+    runs.push(host.runs);
+    if (options.activityRows !== "on") { expect(host.activity()).toBeUndefined(); expect(host.hooks.some(h => h.name === "prompt.submit")).toBe(false); }
+    const fresh = await fake(options); await fresh.dispatch("session.start", {}); await fresh.call("hub_send", 1);
+    panes.push((await fresh.pane()).filter(t => !/read \d+s ago/.test(t)));
+  }
+  expect(runs[1]).toEqual(runs[0]); expect(runs[2]).toEqual(runs[0]);
+  expect(panes[1]).toEqual(panes[0]); expect(panes[2]).not.toEqual(panes[0]);
+});
+
+test("AC6: /clear and session end empty the list; subagent calls never add a row; composer prompt resets errors untouched", async () => {
+  elements();
+  for (const reason of ["clear", "prompt_input_exit"]) {
+    const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+    await host.call("hub_send", 1, undefined, { agentId: "sub" });
+    expect(host.activity()).toBeUndefined();
+    await host.call("hub_send", 2, () => ({ result: 1, text: "", ref: "", isError: true }));
+    const prompt = { origin: { kind: "composer" }, text: "hello" };
+    let seen: unknown;
+    const out = await host.dispatch("prompt.submit", prompt, e => { seen = e; return { ok: 1 }; });
+    expect(seen).toBe(prompt); expect(out).toEqual({ ok: 1 });
+    expect(host.activity().errors).toBe(0);
+    await host.dispatch("session.end", { reason });
+    expect(host.activity()).toEqual({ rows: [], errors: 0 });
+  }
+});

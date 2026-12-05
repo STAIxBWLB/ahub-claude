@@ -17,6 +17,7 @@ call: $.ui.resolve
 call: $.ui.status
 env: none
 hook: command.run{ command: "hub" }
+hook: prompt.submit
 hook: session.end
 hook: session.start
 hook: tool.call
@@ -27,6 +28,7 @@ hook: ui.render{ component: "ToolUse" }
 launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }
 process: <executable> --project <root> status --json { cwd: root, ...LIMITS }
 read: ports.run
+state: activity
 state: compactRows
 state: reading
 state: signals

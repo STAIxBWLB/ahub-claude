@@ -28,7 +28,7 @@ async function withElements<T>(body: () => Promise<T>): Promise<T> {
 }
 const enabledSignals = { statusLine: "summary", notify: "attention", ahubPath: "/fixture/bin/ahub" };
 
-async function fakeCore(enabled: boolean, options: Record<string, string> = {}) {
+async function fakeCore(enabled: boolean, options: Record<string, unknown> = {}) {
   const hooks: Hook[] = [];
   const on = (name: string, matcher: Record<string, unknown> | Handler, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher: matcher as Record<string, unknown> } : {}), handler: handler ?? matcher as Handler });
   if (enabled) {
@@ -84,7 +84,7 @@ const toolEvent = (index: number) => ({ tool: `mcp__plugin_agent-hub_agent-hub__
 const viewEvent = (event: any, output: unknown, extra: Record<string, unknown> = {}) => ({ surface: "terminal", component: "ToolUse", requestId: event.tool_use_id,
   props: { tool: event.tool, tool_use_id: event.tool_use_id, input: Object.fromEntries(Object.entries(event).filter(([key]) => !["tool", "tool_use_id"].includes(key))), output, isRunning: false, isErrored: false, isInterrupted: false, ...extra } });
 const originalView = (event: any) => ({ type: "Original", props: {}, children: [structuredClone(event.props)] });
-async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "system", options?: Record<string, string>) {
+async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "system", options: Record<string, unknown> = {}) {
   const host = await fakeCore(enabled, options);
   if (mutation === "tool") host.on("tool.call", async ($: unknown, e: any, next: any) => ({ ...await next(e), injected: "COUNTERFACTUAL_TOOL_MUTATION" }));
   if (mutation === "channel") host.on("session.receive", async ($: unknown, e: any, next: any) => next({ ...e, text: `${e.text} COUNTERFACTUAL_CHANNEL_MUTATION` }));
@@ -134,6 +134,15 @@ test("every enabled signal preserves model inputs and the normal read count", as
   expect(defaultSettings.host.notifications).toEqual([]);
   expect(signals.host.statuses).toContain("ahub 0.37.0 · 1/1 peers · 1 review · 1 held");
   expect(signals.host.notifications.map(({ key }) => key)).toEqual(["held:claude", "budget:claude", "permission"]);
+}));
+
+test("model inputs are equal with activityRows on and off; rows hold no private text (#9 AC3)", async () => withElements(async () => {
+  const off = await modelRun(false), rowsOff = await modelRun(true), rowsOn = await modelRun(true, undefined, { activityRows: "on" });
+  expect(rowsOn.model).toEqual(off.model); expect(rowsOn.model).toEqual(rowsOff.model);
+  expect(rowsOn.host.writes.some(row => row.key.endsWith(".activity"))).toBe(true);
+  expect(rowsOff.host.writes.some(row => row.key.endsWith(".activity"))).toBe(false);
+  expect(JSON.stringify(rowsOn.host.writes)).not.toContain("PRIVATE");
+  expect(rowsOn.host.processes()).toBe(rowsOff.host.processes());
 }));
 
 test("counterfactual model-facing mutations are detected independently for all three protected inputs", async () => withElements(async () => {

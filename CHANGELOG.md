@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Optional hub call rows (`userConfig.activityRows`, default `off`): with `on`, the pane lists this session's own hub tool calls (main loop only) by tool name, task id, requested verdict and recipient ids, never content; consecutive equal finished calls fold with `+N`, running calls are never pushed out and take at most half of 12 rows, and an error count stands in the pane header until your next prompt. Cleared on `/clear` and session end; no timer, no extra read (#9).
 - Added opt-in hub status and attention notifications, and an optional absolute executable path for sessions with a different PATH (#4 R4).
 - A peer without `needsReview` reads as 0 held deliveries, as the CLI contract omits the field when zero; it read as unknown before.
 - `PRINCIPLES.md` names a test for each promise (`test/principles.test.ts` fails on a missing one); `surface.txt` lists every hook, call, state key and process, checked against `hooks/` (`test/surface.test.ts`); `test/cost.test.ts` prints the module's own cost against budgets (#10).

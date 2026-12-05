@@ -87,3 +87,13 @@ The declared AbovePrompt band is used only on terminal/desktop sites without an 
 ToolUse views compact only the four exact agent-hub MCP tools `hub_review`, `hub_task_done`, `hub_send` and `hub_delivery_done`. A bounded per-session list of at most 64 tool-use IDs controls Show/Hide original. It stores no input, output or rendered tree; clear/exit retire pending presses and clear the list. Native expanded/verbose views and other tools pass through to the original renderer. Labels distinguish running, error, interrupted and returned; input metadata is explicitly requested metadata and never presented as an approved/done outcome. The unchanged original row remains available behind the toggle.
 
 The source model-input test dispatches actual registered hooks and builds model tool results, queued delivery text and system sections from the returned core-chain values. It exercises UI rendering/toggles on and off, checks equal model inputs, and proves the comparator detects test-only mutations of all three protected inputs. Per-session UI state is outside the model-input channel by the declared SDK contract. This synthetic proof is not a native channel-origin or paint receipt. A real needs_review band raised/cleared and native tool-row/disable UX remain person-run **NOT RUN**; support stays **fixture_only**. No channel row is added; the status line and notifications are opt-in settings (see Settings) driven by the same single status-only read set.
+
+## Hub call rows (optional, off by default)
+
+Set the plugin option `activityRows` to `on` to list this session's own agent-hub tool calls in the pane. A row can hold only:
+
+- the tool name (`hub_send`, `hub_task_done`, any other `hub_*` tool by name only);
+- a positive task id (`hub_review`, `hub_task_done`), a requested verdict (`hub_review`) or up to 8 recipient ids (`hub_send`);
+- its state: running, returned, error (the tool reported an error) or interrupted, and a duration.
+
+Never a message body, title, note, path or tool output. Subagent calls add no row. Consecutive equal finished calls fold into one row marked `+N`; running calls are never pushed out and take at most half of the 12 rows. A count of error rows stays in the pane header until your next prompt. Rows live only in this session's state and are cleared on `/clear` and session end. Painting on a native surface is not qualified (fixture only).

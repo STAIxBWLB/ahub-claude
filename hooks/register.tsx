@@ -1,6 +1,7 @@
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { attentionFacts, attentionLines } from "./attention.ts";
-import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
+import { activityLines, activityOf, closeRow, openRow, type Activity } from "./activity.ts";
+import { compactHubToolRow, compactId, compactIds, hubToolMeta, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
 import { diffAttention, freshReading, knownAbsent, notificationText, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
@@ -10,6 +11,17 @@ const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
 const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
+const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
+/** Compare-and-set on the session-only activity rows; a lost race retries a few times, a fault is the caller's to swallow. */
+async function updateActivity($: EngineInterface, change: (activity: Activity) => Activity): Promise<void> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const held = await $.state.get(ACTIVITY);
+    const before = activityOf(held.value), after = change(before);
+    if (after === before) return;
+    const written = await $.state.set(ACTIVITY, after, { ifVersion: held.version });
+    if (!written || written.isSet !== false) return;
+  }
+}
 
 async function realRoot($: EngineInterface) {
   const spelling = await $.session.root();
@@ -246,6 +258,9 @@ function createController($: EngineInterface, selected: { root: string; placemen
 /** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional and not native-qualified. */
 export const register: Register = (on, options) => {
   const settings = signalSettings(options);
+  // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
+  const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
+  let activitySeq = 0;
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -277,7 +292,26 @@ export const register: Register = (on, options) => {
     return result;
   });
   on("tool.call", async ($, e, next) => {
-    const result = await next(e);
+    let row: string | undefined;
+    if (activityOn && e.agentId === undefined) {
+      try {
+        const meta = hubToolMeta(e.tool, e);
+        if (meta) {
+          const id = compactId(e.tool_use_id) ? e.tool_use_id : `call-${++activitySeq}`, now = Date.now();
+          await updateActivity($, activity => openRow(activity, meta, id, now));
+          row = id;
+        }
+      } catch { row = undefined; /* Row faults cannot touch the call. */ }
+    }
+    let result: Awaited<ReturnType<typeof next>>;
+    try { result = await next(e); } catch (error) {
+      if (row) { const id = row, now = Date.now(); try { await updateActivity($, activity => closeRow(activity, id, "interrupted", now)); } catch { /* Row faults cannot replace the interruption. */ } }
+      throw error;
+    }
+    if (row) {
+      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && "isError" in result && result.isError === true;
+      try { await updateActivity($, activity => closeRow(activity, id, errored ? "error" : "returned", now)); } catch { /* Row faults cannot replace a tool result. */ }
+    }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
     }
@@ -289,9 +323,17 @@ export const register: Register = (on, options) => {
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
+      if (activityOn) await $.state.set(ACTIVITY, { rows: [], errors: 0 });
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
     } catch { /* UI cleanup cannot replace the session end. */ }
+    return next(e);
+  });
+  if (activityOn) on("prompt.submit", async ($, e, next) => {
+    // The error count stands until the person's next composer prompt; the prompt itself passes untouched.
+    if (e.origin.kind === "composer") {
+      try { await updateActivity($, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity); } catch { /* Display state cannot replace a prompt. */ }
+    }
     return next(e);
   });
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
@@ -338,6 +380,7 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = $.ui.resolve(e);
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
+    const activity = activityOn ? activityLines(activityOf((await $.state.get(ACTIVITY)).value), Date.now()) : undefined;
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [
@@ -345,7 +388,7 @@ export const register: Register = (on, options) => {
       { key: "help", label: "Help", hotkey: "h", onPress: () => { if (live()) for (const line of HELP) $.ui.log(line); } },
     ];
     return h(Box, { flexDirection: "column" },
-      ...paneRows(value ?? { state: "unknown" }, Date.now(), selected.root).map((row, i) => h(Text, { key: String(i), ...(row.tone === "heading" ? { bold: true } : row.tone === "warning" ? { color: "warning" } : row.tone === "dim" ? { dimColor: true } : {}) }, row.text)),
+      ...paneRows(value ?? { state: "unknown" }, Date.now(), selected.root, activity).map((row, i) => h(Text, { key: String(i), ...(row.tone === "heading" ? { bold: true } : row.tone === "warning" ? { color: "warning" } : row.tone === "dim" ? { dimColor: true } : {}) }, row.text)),
       h(Box, { key: "keys", flexDirection: "row", gap: 1 }, ...keys.map(props => h(Button, props)))) as RenderElement;
   });
 };

@@ -29,6 +29,8 @@ export class CompanionController {
   private last: Reading = { state: "unknown" };
   /** The generation each was made under: doctor never reuses a reading or joins a read that clear or reset retired. */
   private lastGeneration = -1;
+  /** When the last reading, success or failure, arrived; a failure projection carries no fetchedAt. */
+  private lastArrived = -Infinity;
   private flightGeneration = -1;
   constructor(private readonly ports: Ports) {}
   disable(): void { this.enabled = false; this.generation++; this.pending = false; this.binding = undefined; }
@@ -42,7 +44,7 @@ export class CompanionController {
     const note = argument === "" ? await this.ports.toggle() : undefined;
     // Doctor joins a current read in flight, or reuses a current reading under a second old (by when it arrived), or reads once.
     // A retired flight is not joined bare: refresh() marks it pending, so its finally runs the current read and doctor waits for that.
-    const recent = this.lastGeneration === this.generation && this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
+    const recent = this.lastGeneration === this.generation && this.ports.now() - this.lastArrived < 1000;
     if (argument === "doctor" && !recent) {
       // Start a read unless a current one is in flight (a retired one is marked pending, and its cleanup starts the current read).
       if (!(this.flight && this.flightGeneration === this.generation)) void this.refresh();
@@ -92,9 +94,9 @@ export class CompanionController {
         if (await this.ports.realRoot() !== root) throw new CompanionError("binding");
         if (!current()) return;
         this.binding = binding;
-        if (current()) { this.last = projection; this.lastGeneration = generation; await this.ports.publish(projection); }
+        if (current()) { this.last = projection; this.lastGeneration = generation; this.lastArrived = this.ports.now(); await this.ports.publish(projection); }
       } catch (error) {
-        if (current()) { this.last = { state: error instanceof CompanionError ? error.state : "unknown" }; this.lastGeneration = generation; await this.ports.publish(this.last); }
+        if (current()) { this.last = { state: error instanceof CompanionError ? error.state : "unknown" }; this.lastGeneration = generation; this.lastArrived = this.ports.now(); await this.ports.publish(this.last); }
       }
     };
     const reading = read();

@@ -51,7 +51,7 @@ describe("R2 pane grouped by what each peer needs", () => {
       if (FIXES[state]) expect(text[2]).toBe(FIXES[state]!);
       expect(text.includes(ONBOARDING[0]!)).toBe(state === "offline" || state === "missing_cli");
     }
-    expect(FIXES.offline).toBe("In a terminal: ahub up");
+    expect(FIXES.offline).toBe("In a terminal, in this project's folder: ahub up");
     expect(FIXES.unavailable_version).toContain(UPGRADE); expect(FIXES.missing_cli).toContain(UPGRADE);
     expect(ONBOARDING.join(" ")).toContain("ahub up, then /hub refresh");
     expect(doctorLines({ state: "binding" }, {})[1]).toBe("ahub executable: not checked; the project binding was refused, possibly before any read.");
@@ -163,6 +163,15 @@ describe("R3 /hub doctor and /hub help", () => {
       run: async () => ok(raw({})), hostFacts: async () => { controller.clearSession(); return {}; } });
     await controller.refresh();
     expect(await controller.command("doctor", "composer", root)).not.toContain("Hub: running.");
+  });
+  test("a doctor right after a slow failed read reuses the failure", async () => {
+    let clock = 10000;
+    const calls: number[] = [];
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: async () => { calls.push(clock); clock += 1500; return { stdout: "", stderr: "ahub: no hub running for x", exitCode: 1 }; } });
+    await controller.refresh();
+    const text = await controller.command("doctor", "composer", root);
+    expect(calls).toHaveLength(1); expect(text).toContain("Hub: not running for this project.");
   });
   test("a stale reading drops the budget pause label with Needs you", () => {
     const reading = projectReading(raw({ budget: peer("paused", { paused: "budget: x" }) }), binding, 1000);

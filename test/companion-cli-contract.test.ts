@@ -48,10 +48,11 @@ test("every status field the reader touches is a listed path, and the closed set
   for (const m of status.matchAll(/\braw\.(\w+)(?:\.(first)\b)?/g)) touched.add(m[2] && m[1] === "needs" ? `${m[1]}.${m[2]}` : m[1]!);
   for (const m of status.matchAll(/\bpeer\.(\w+)/g)) touched.add(`peers.<id>.${m[1]}`);
   for (const m of status.matchAll(/\bfirst\??\.(\w+)/g)) touched.add(`needs.first.${m[1]}`);
+  for (const m of status.matchAll(/\bcontext\??\.(\w+)/g)) touched.add(`peers.<id>.context.${m[1]}`);
   // a guard against the scan finding nothing: these are the paths the readers are known to use today
   expect([...touched].sort()).toEqual([
     "cwd", "needs", "needs.first", "needs.first.kind", "needs.first.level", "needs.first.peer", "needs.first.until",
-    "peers", "peers.<id>.attached", "peers.<id>.needsReview", "peers.<id>.paused", "peers.<id>.queued", "peers.<id>.state",
+    "peers", "peers.<id>.attached", "peers.<id>.context", "peers.<id>.context.freshness", "peers.<id>.context.used", "peers.<id>.needsReview", "peers.<id>.paused", "peers.<id>.queued", "peers.<id>.state",
     "projectId", "tasks", "version",
   ]);
   for (const path of touched) expect(contract.status[path], `${path} is not a listed status path`).toBeDefined();

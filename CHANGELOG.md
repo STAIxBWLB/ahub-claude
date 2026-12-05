@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The pane shows each peer's context occupancy from ahub 0.40.0's fresh reading: `ctx N%`, with `!` from 70% and `!!` from 90%; nothing for a stale, unknown or absent reading (#8).
+
 - Re-pinned the declared host types to Claude Code 2.1.337 and CI's static validation to the 2.1.337 CLI; `tsc` over the 2.1.337 declaration reports no error (#4 R0). No behaviour change.
 - Re-copied `contract/companion-cli-v1.json` from ahub 0.52.0: optional `peers.<id>.context` and `peers.<id>.detached` fields added upstream, nothing removed (#8 T1).
 - Added `COMPATIBILITY.md`.

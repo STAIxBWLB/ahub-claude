@@ -48,10 +48,13 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     const run = (i: number, v: any): any => i === sel.length ? core(v) : sel[i]!.handler(host, v, n => run(i + 1, n));
     return run(0, event);
   }
-  const call = (tool: string, n: number, core: (e: any) => any = () => ({ result: { content: [{ type: "text", text: "PRIVATE_OUTPUT" }] }, text: "PRIVATE_TEXT", ref: "PRIVATE_REF" }), extra: Record<string, unknown> = {}) =>
-    dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core);
+  // Row writes are not awaited by the hook: settle them before a test reads the rows, as a later event would.
+  const settle = () => new Promise(resolve => setTimeout(resolve, 0));
+  const call = async (tool: string, n: number, core: (e: any) => any = () => ({ result: { content: [{ type: "text", text: "PRIVATE_OUTPUT" }] }, text: "PRIVATE_TEXT", ref: "PRIVATE_REF" }), extra: Record<string, unknown> = {}) => {
+    try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
+  };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => state.get("agent-hub-companion.activity")?.value, fail: (v: boolean) => { failState = v; }, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; } };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => state.get("agent-hub-companion.activity")?.value, fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; } };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -205,4 +208,12 @@ test("an activity fault on /clear still clears expanded compact rows", async () 
   host.fail(true);
   await host.dispatch("session.end", { reason: "clear" });
   expect(host.state.get("agent-hub-companion.compactRows")?.value).toEqual({ expandedIds: [] });
+});
+
+test("a tool result and its refresh never wait on a row write", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.holdActivity(new Promise<void>(() => {}));
+  const result = { result: "ok", text: "ok", ref: "r" };
+  expect(await host.dispatch("tool.call", { tool: P + "hub_send", tool_use_id: "toolu_400", to: ["codex"] }, () => result)).toBe(result);
 });

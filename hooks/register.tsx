@@ -316,19 +316,21 @@ export const register: Register = (on, options) => {
         const meta = hubToolMeta(e.tool, e);
         if (meta) {
           const id = compactId(e.tool_use_id) ? e.tool_use_id : `call-${++activitySeq}`, now = Date.now();
-          await changeActivity($, activityQueue, epoch, activity => openRow(activity, meta, id, now));
+          // Not awaited (nor the closes below): the queue keeps open before close, and neither the call nor the
+          // refresh after it waits on a row write, so rows never shift a read across the refresh throttle.
+          changeActivity($, activityQueue, epoch, activity => openRow(activity, meta, id, now)).catch(() => { /* Row faults cannot touch the call. */ });
           row = id;
         }
       } catch { row = undefined; /* Row faults cannot touch the call. */ }
     }
     let result: Awaited<ReturnType<typeof next>>;
     try { result = await next(e); } catch (error) {
-      if (row) { const id = row, now = Date.now(); try { await changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "interrupted", now)); } catch { /* Row faults cannot replace the interruption. */ } }
+      if (row) { const id = row, now = Date.now(); changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
       throw error;
     }
     if (row) {
       const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
-      try { await changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)); } catch { /* Row faults cannot replace a tool result. */ }
+      changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
     }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }

@@ -25,6 +25,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
   const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
   let failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined, activitySets = 0;
+  const readGates = new Map<string, Promise<void>>();
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}${ref.id === undefined ? "" : `#${ref.id}`}`;
   // The member this copy wrote last: its current conversation's rows, or the emptied one it just retired.
   let lastActivity: string | undefined;
@@ -34,7 +35,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     command: { register: async () => {} },
     process: { run: async (argv: string[]) => { runs.push(argv); return { stdout: JSON.stringify({ cwd: root, projectId: "p", version: "0.52.0", peers: {}, tasks: {} }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false }; } },
     state: {
-      get: async (ref: any) => { if (ref.key === "activity") await activityGate; if (failState && ref.key === "activity") throw new Error("state fault"); const f = state.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 }; },
+      get: async (ref: any) => { if (ref.key === "activity") await activityGate; await readGates.get(ref.key); if (failState && ref.key === "activity") throw new Error("state fault"); const f = state.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 }; },
       set: async (ref: any, value: unknown, o?: { ifVersion?: number }) => {
         if (ref.key === "activity") activitySets++;
         if (ref.key === "activity" && setGate) { const gate = setGate; setGate = undefined; await gate; }
@@ -45,7 +46,8 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
         state.set(k, { value: structuredClone(value), version: v + 1 }); return { isSet: true, version: v + 1 };
       },
     },
-    ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden },
+    ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden,
+      status: async () => { await readGates.get("ui.status"); }, notify: async () => ({ isSent: true }), cancelNotify: async () => ({ isSent: false }) },
     store: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }), prompt: new Proxy({}, { get: forbidden }),
   };
   async function dispatch(name: string, event: any, core: (e: any) => any = e => e): Promise<any> {
@@ -54,6 +56,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     const moment = new Map([...state].map(([k, v]) => [k, structuredClone(v)]));
     const view = { ...host, state: { ...host.state, get: async (ref: any) => {
       if (ref.key === "activity") await activityGate;
+      await readGates.get(ref.key);
       if (failState && ref.key === "activity") throw new Error("state fault");
       const f = moment.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 };
     } } };
@@ -66,7 +69,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
   };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets, holdRead: (key: string, gate: Promise<void> | undefined) => { if (gate) readGates.set(key, gate); else readGates.delete(key); } };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -212,9 +215,10 @@ test("an activity fault on /clear still clears expanded compact rows", async () 
 test("a tool result and its refresh never wait on a row write", async () => {
   elements();
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  host.holdActivity(new Promise<void>(() => {}));
+  host.holdNextSet(new Promise<void>(() => {}));
   const result = { result: "ok", text: "ok", ref: "r" };
   expect(await host.dispatch("tool.call", { tool: P + "hub_send", tool_use_id: "toolu_400", to: ["codex"] }, () => result)).toBe(result);
+  expect(host.activitySets()).toBe(1);
 });
 
 test("a call's close sees its own open although every read of the dispatch is one moment", async () => {
@@ -227,22 +231,21 @@ test("a call's close sees its own open although every read of the dispatch is on
 test("session end clears rows on its own path, not behind a write that never settles", async () => {
   elements();
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  host.state.set("agent-hub-companion.activity", { value: { rows: [{ tool: "hub_send", id: "old", state: "returned", startedAt: 1, endedAt: 2 }], errors: 1 }, version: 1 });
   host.state.set("agent-hub-companion.compactRows", { value: { expandedIds: ["toolu_1"] }, version: 1 });
-  // The first row change hangs on its read, and the queue behind it with it.
-  host.holdActivity(new Promise<void>(() => {}));
+  // The first row write never settles.
+  host.holdNextSet(new Promise<void>(() => {}));
   await host.call("hub_send", 600);
+  expect(host.activitySets()).toBe(1);
   await host.dispatch("session.end", { reason: "clear" });
-  expect(host.activity()).toEqual({ rows: [], errors: 0 });
+  expect((await host.pane()).join("\n")).not.toContain("hub_send");
   expect(host.state.get("agent-hub-companion.compactRows")?.value).toEqual({ expandedIds: [] });
 });
 
 test("after /clear a change that never settled no longer holds the new conversation's rows", async () => {
   elements();
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
-  host.holdActivity(new Promise<void>(() => {}));
+  host.holdNextSet(new Promise<void>(() => {}));
   await host.call("hub_send", 700);
-  host.holdActivity(undefined);
   await host.dispatch("session.end", { reason: "clear" });
   await host.call("hub_task_done", 701, () => ({ result: "ok", text: "ok", ref: "r" }));
   expect(host.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_task_done", "returned"]]);
@@ -336,4 +339,19 @@ test("a row write that stalls holds no queue: later calls only mark the list, an
   expect(host.activitySets()).toBe(2);
   expect(host.activity().rows.map((row: any) => row.state)).toEqual(["returned"]);
   expect(host.activity().rows[0].folded).toBe(19);
+});
+
+test("/clear moves the pane to a fresh member before any signal cleanup is awaited", async () => {
+  elements();
+  // The status line shows, so /clear awaits clearing it before its other cleanup.
+  const state = new Map([["agent-hub-companion.signals", { value: { notified: [], showingStatus: true }, version: 1 }]]);
+  const host = await fake({ activityRows: "on", statusLine: "summary" }, state); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1400, () => ({ result: "ok", text: "ok", ref: "r" }));
+  let release!: () => void;
+  host.holdRead("ui.status", new Promise<void>(resolve => { release = resolve; }));
+  const clearing = host.dispatch("session.end", { reason: "clear" });
+  await new Promise(resolve => setTimeout(resolve, 0));
+  host.holdRead("ui.status", undefined);
+  expect((await host.pane()).join("\n")).not.toContain("hub_send");
+  release(); await clearing;
 });

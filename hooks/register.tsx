@@ -351,14 +351,15 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
-    try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     if (activityOn) {
-      // The next conversation starts on a fresh member; the retired one is emptied by its own writer, unawaited.
+      // At the boundary, before any await: the next conversation starts on a fresh member at once, and the retired
+      // one is emptied by its own writer, unawaited.
       const retired = activityLog;
       activityLog = freshLog(copy, uiEpoch);
       retired.value = EMPTY; retired.retired = true;
       flushActivity($, retired).catch(() => { /* The pane no longer reads it. */ });
     }
+    try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });

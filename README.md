@@ -31,7 +31,7 @@ git clone https://github.com/STAIxBWLB/ahub-claude
 claude --plugin-dir ./ahub-claude
 ```
 
-Installed from the session's prompt, the plugin is active at once. Installed from a shell while Claude Code is open, it is active in a new session (or after reloading plugins in the open one). It has no build step and no dependencies. It is separate from agent-hub's own channel plugin, which you do not need for the companion and which keeps working without it.
+Installed from the session's prompt, the plugin is usually active at once; if Claude Code keeps it pending (to avoid invalidating the prompt cache), run `/reload-plugins --force` or start a new session. Installed from a shell while Claude Code is open, it is active in a new session (or after reloading plugins in the open one). It has no build step and no dependencies. It is separate from agent-hub's own channel plugin, which you do not need for the companion and which keeps working without it.
 
 # Requirements
 
@@ -41,8 +41,8 @@ Installed from the session's prompt, the plugin is active at once. Installed fro
 
 # Use
 
-- `/hub` opens or closes the pane and reads the hub once.
-- `/hub refresh` reads the hub once.
+- `/hub` opens or closes the pane and requests a read of the hub.
+- `/hub refresh` requests a read. A request joins a read already running, or uses the last reading if one started within the last second (see Access and privacy).
 - `/hub console` prints the command that opens the hub console (`ahub --project '<root>' console`) for you to run in another terminal. It opens nothing itself.
 - `/hub doctor` checks the setup with at most one read: whether `ahub` is found, whether a hub is running, its version, the project binding, the Claude Code version and which settings are on. Each failing line names its fix.
 - `/hub help` lists the commands and keys.
@@ -107,10 +107,9 @@ If `/hub` says the pane is not shown, the reason it gives names the fix: widen t
 
 ```sh
 claude plugin uninstall agent-hub-companion --scope user   # or project / local, the scope you installed with
-claude plugin marketplace remove ahub-claude               # optional: also forget the marketplace
 ```
 
-or `/plugin` in a session. Uninstalling the plugin leaves the marketplace registered until you remove it. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code's plugin data folder is kept only if you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
+or `/plugin` in a session. This removes only that scope's copy and leaves the marketplace registered. Do not remove the marketplace (`claude plugin marketplace remove ahub-claude`) to finish an uninstall: it acts on every scope and uninstalls every copy installed from it, with their saved settings and data. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code's plugin data folder is kept only if you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
 
 # Known limitations
 

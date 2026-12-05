@@ -309,7 +309,7 @@ export const register: Register = (on, options) => {
       throw error;
     }
     if (row) {
-      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && "isError" in result && result.isError === true;
+      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
       try { await updateActivity($, activity => closeRow(activity, id, errored ? "error" : "returned", now)); } catch { /* Row faults cannot replace a tool result. */ }
     }
     if (e.agentId === undefined) {

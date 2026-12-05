@@ -106,6 +106,10 @@ test("AC3: row faults are caught and results pass through byte-equal; interrupti
   expect(host.activity().rows.at(-1).state).toBe("interrupted");
   const deny = { deny: "no" };
   expect(await host.call("hub_send", 3, () => deny)).toBe(deny);
+  expect(host.activity().rows.at(-1).state).toBe("error"); // a denied call never ran
+  const { activityOf } = await import(activityModule);
+  expect(activityOf({ rows: [{ id: "a", tool: "hub_send", state: "bogus", startedAt: 1 }, { id: "b", tool: "hub_send", state: "returned", startedAt: 1, text: "PRIVATE_OLD" }], errors: 1 }))
+    .toEqual({ rows: [{ id: "b", tool: "hub_send", state: "returned", startedAt: 1 }], errors: 1 });
 });
 
 test("AC4/AC5: off stores nothing, pane unchanged, and on/off make the same process.run calls", async () => {

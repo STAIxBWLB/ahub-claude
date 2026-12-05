@@ -78,7 +78,8 @@ export function viewRows(rows: ActivityRow[]): ViewRow[] {
 export function activityOf(value: unknown): Activity {
   if (!value || typeof value !== "object") return EMPTY;
   const v = value as { rows?: unknown; errors?: unknown };
-  const rows = Array.isArray(v.rows) ? v.rows.filter((row): row is ActivityRow => !!row && typeof row === "object" && typeof (row as ActivityRow).tool === "string" && typeof (row as ActivityRow).id === "string") : [];
+  const states = ["running", "returned", "error", "interrupted"];
+  const rows = Array.isArray(v.rows) ? v.rows.filter((row): row is ActivityRow => !!row && typeof row === "object" && /^hub_[a-z_]+$/.test(String((row as ActivityRow).tool)) && typeof (row as ActivityRow).id === "string" && states.includes((row as ActivityRow).state) && typeof (row as ActivityRow).startedAt === "number").map(clean) : [];
   return { rows, errors: Number.isSafeInteger(v.errors) && Number(v.errors) > 0 ? Number(v.errors) : 0 };
 }
 

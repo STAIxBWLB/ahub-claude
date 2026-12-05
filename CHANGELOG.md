@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- A missing `ahub` executable (or a missing `ahubPath` target) now reads as not found on the real host, which rejects with the cause only in its message; it read as unknown, so `/hub doctor` gave no fix (#30).
+- A missing `ahub` executable (or a missing `ahubPath` target) now reads as not found on the real host, which rejects with the cause only in its message; it read as unknown, so `/hub doctor` gave the generic refresh advice instead of the missing-CLI or `ahubPath` fix (#30).
 - Hub call rows: the stored row type declares `toUnlisted`; the README says that returned is Claude Code's result, not the hub's verdict, and that an interrupted call can show as error (#20).
 - A peer without `attached` reads as attached, as the CLI contract emits the field only as `false`; it read as unknown and added a gap before (#19).
 - The README now starts with what the companion does, how to install it, what it needs, how to use it, what it reads and keeps, troubleshooting, uninstall and known limitations; the design history, measurements and receipt ledgers moved unchanged to `docs/design.md`. The manifest gained `author`, `homepage`, `repository`, `keywords` and a description of what it does; added `RELEASE.md` (#4 R1). No behaviour change.

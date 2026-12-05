@@ -1,8 +1,8 @@
 // #10: a small TypeScript lexer for the surface and principles scans. Comments are dropped, strings become one token
 // (single quotes rewritten as double), each template text segment is kept as one token while its `${...}` code is lexed, and
 // `?.` reads as `.` (or nothing before `[` and `(`). The scans then match token sequences, so spacing, line breaks,
-// comments and string contents cannot hide or fake a form. JSX is followed far enough to tell tags, child text and
-// {expressions} apart: child text is one opaque token (quotes, slashes and comment marks in it are text), while
+// comments and string contents cannot hide or fake a form. When jsx is true (for .tsx files), the lexer distinguishes
+// tags, child text and {expressions}: child text is one opaque token (quotes, slashes and comment marks in it are text), while
 // attributes and {expressions} are lexed as code. Not a parser: it reads tokens, not meaning.
 export type Token = { text: string; line: number; string?: string; escaped?: true; unterminated?: true; regex?: string };
 

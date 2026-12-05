@@ -153,11 +153,13 @@ export function forbidden(sources: Map<string, string>): string[] {
       const param = t(-1) === "(" && (t(-2) === "async" || helpers.has(t(-2))) && [",", ":", ")"].includes(t(1)) && ![".", "[", "("].includes(t(2));
       return call || param ? [] : [report(token.line, "host access not canonical")];
     });
-    // `on` likewise: the register parameter (`= on =>`) or a direct call `on("event"`; never aliased or passed on.
+    // `on` likewise: the register parameter (`= on =>` or `= (on, options) =>`) or a direct call `on("event"`; never aliased or passed on.
     const hooks = tokens.flatMap((token, i) => {
       if (token.text !== "on" || tokens[i - 1]?.text === ".") return [];
       const t = (k: number) => tokens[i + k]?.text ?? "";
       if (t(-1) === "=" && t(1) === "=>") return [];
+      if (t(-6) === "const" && t(-5) === "register" && t(-4) === ":" && t(-3) === "Register" && t(-2) === "=" && t(-1) === "("
+        && t(1) === "," && t(2) === "options" && t(3) === ")" && t(4) === "=>") return [];
       // A direct call names its event as a plain string, then writes its matcher (if any) and its handler inline, so a
       // matcher change shows in the ledger: on("event", { ... }, async (...) => ...) or on("event", async (...) => ...).
       // The handler's first parameter is the host, named $, so every host access in it is read as $.
@@ -228,7 +230,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
     ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"], { }'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json { cwd: root, ...LIMITS } (2)"],
+    ['await this.ports.run({ executable: executable, argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: <executable> --project <root> status --json { cwd: root, ...LIMITS } (2)"],
     ['await this.ports.run({ executable: "ahub", argv: ["--project", "<root>", "status", "--json"], cwd: root, ...LIMITS });', 'process: ahub --project "<root>" status --json { cwd: root, ...LIMITS }'],
     ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: "/", ...LIMITS });', "process: ahub --project <root> status --json { cwd: \"/\", ...LIMITS }"],
     ['on("ui.render", { component: "AbovePrompt", }, async ($, e, next) => next(e));', 'hook: ui.render{ component: "AbovePrompt" } (2)'],

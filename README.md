@@ -23,6 +23,16 @@ With ahub 0.40.0 or later a peer's line also shows how full its context window i
 
 The displayed states distinguish running, partial, stale (over 60 seconds at render time), offline, unavailable version, unknown and fixed transport failures. There is no timer to redraw an idle pane; age is checked when the host draws it.
 
+# Settings
+
+The plugin configuration menu exposes these settings:
+
+- `statusLine` defaults to `off`. Select `summary` to show peer and review counts from the last fresh reading alongside Claude Code's own status line.
+- `notify` defaults to `off`. Select `attention` to get a notification when a held delivery, budget pause or pending approval first appears. A fresh reading that clears the fact cancels the notification.
+- `ahubPath` defaults to empty and resolves the executable from PATH. Set an absolute path if Claude Code cannot find it. The companion runs the executable directly with the same fixed arguments.
+
+`/hub doctor` shows which settings are active.
+
 # Manual session-only placement
 
 Distribution is **manual_session_only** for qualification. This repository lists the plugin in its own marketplace (`.claude-plugin/marketplace.json`), so `/plugin install agent-hub-companion --marketplace STAIxBWLB/ahub-claude` can resolve it, but that install path has **not been qualified**: no receipt covers a persistent installation, and the support matrix records `marketplaceInstallQualified: false`. The person-run procedure below stays the one qualified way to try it. Copy this repository (the whole folder, preserving `.claude-plugin`, hooks and types) to a scratch location outside Claude profiles. Placing that folder does not register an installed plugin. agent-hub's own channel plugin is separate and not part of this repository.

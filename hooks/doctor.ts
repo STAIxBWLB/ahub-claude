@@ -27,10 +27,11 @@ export const paneFix = (note: string): string => /^no-surface/.test(note) ? "att
 /** One line per check, each failing one with its fix. */
 export function doctorLines(r: Reading, facts: HostFacts): string[] {
   const out = ["Hub doctor:"];
-  out.push(r.state === "missing_cli" ? `ahub executable: not found. Fix: ${FIXES.missing_cli}` : r.state === "binding" ? "ahub executable: not checked; the project binding was refused, possibly before any read." : r.state === "unknown" ? "ahub executable: unknown; the read failed for a reason the companion cannot name. Fix: /hub refresh; if it repeats, check in a terminal that the ahub executable runs." : "ahub executable: found.");
+  out.push(r.state === "invalid_path" ? `Executable setting: ${SENTENCES.invalid_path} Fix: ${FIXES.invalid_path}`
+    : r.state === "missing_cli" ? `ahub executable: not found. Fix: ${FIXES.missing_cli}` : r.state === "binding" ? "ahub executable: not checked; the project binding was refused, possibly before any read." : r.state === "unknown" ? "ahub executable: unknown; the read failed for a reason the companion cannot name. Fix: /hub refresh; if it repeats, check in a terminal that the ahub executable runs." : "ahub executable: found.");
   if (r.state === "offline") out.push(`Hub: not running for this project. Fix: ${FIXES.offline}`);
   else if (reached(r)) out.push("Hub: running.");
-  else if (r.state !== "missing_cli" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);
+  else if (r.state !== "missing_cli" && r.state !== "invalid_path" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);
   // A hub that answers without a version cannot be shown to meet the contract's minimum: the same fix as an old one.
   out.push(!r.version ? `Hub version: unknown (needs agent-hub ${MIN_AHUB} or later).${r.state === "unavailable_version" || reached(r) ? ` Fix: ${FIXES.unavailable_version}` : ""}`
     : older(r.version, MIN_AHUB) ? `Hub version: ${r.version}, older than ${MIN_AHUB}. Fix: ${FIXES.unavailable_version}`

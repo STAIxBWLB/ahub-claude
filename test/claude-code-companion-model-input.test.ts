@@ -26,22 +26,25 @@ async function withElements<T>(body: () => Promise<T>): Promise<T> {
   Object.defineProperty(globalThis, "h", { configurable: true, value: (type: unknown, props: Record<string, any> | null, ...children: unknown[]) => ({ type, props: props ?? {}, children }) });
   try { return await body(); } finally { if (previous) Object.defineProperty(globalThis, "h", previous); else Reflect.deleteProperty(globalThis, "h"); }
 }
-async function fakeCore(enabled: boolean) {
+const enabledSignals = { statusLine: "summary", notify: "attention", ahubPath: "/fixture/bin/ahub" };
+
+async function fakeCore(enabled: boolean, options: Record<string, string> = {}) {
   const hooks: Hook[] = [];
   const on = (name: string, matcher: Record<string, unknown> | Handler, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher: matcher as Record<string, unknown> } : {}), handler: handler ?? matcher as Handler });
   if (enabled) {
     const moduleFile = new URL("../hooks/register.tsx", import.meta.url).href;
-    const { register } = await import(moduleFile); register(on, {});
+    const { register } = await import(moduleFile); register(on, options);
   }
   const state = new Map<string, { value: any; version: number }>(), writes: { key: string; value: unknown }[] = [];
   let processes = 0, holdGet: { entered(): void; wait: Promise<void> } | undefined;
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}`;
   const forbidden = () => { throw new Error("forbidden non-UI host operation"); };
+  const statuses: (string | undefined)[] = [], notifications: { text: string; key: string }[] = [], cancellations: string[] = [];
   const host = {
     session: { root: async () => root }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
     command: { register: async () => {} },
-    process: { run: async (argv: string[], options: unknown) => {
-      processes++; expect(argv).toEqual(["ahub", "--project", root, "status", "--json"]); expect(options).toEqual({ cwd: root, timeoutMs: 5000 });
+    process: { run: async (argv: string[], runOptions: unknown) => {
+      processes++; expect(argv).toEqual([options.ahubPath || "ahub", "--project", root, "status", "--json"]); expect(runOptions).toEqual({ cwd: root, timeoutMs: 5000 });
       return { stdout: JSON.stringify({ cwd: root, projectId: "p_fixture", version: "0.37.0", peers: { claude: { state: "paused", queued: 1, needsReview: 1, attached: true, paused: "budget: PRIVATE_REASON, resets PRIVATE_TIME" } }, tasks: { in_review: 1 }, needs: { first: { kind: "approval", level: "act", until: Date.now() + 60000 } } }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false };
     } },
     state: {
@@ -57,7 +60,10 @@ async function fakeCore(enabled: boolean) {
         return { isSet: true, version: version + 1 };
       },
     },
-    ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden },
+    ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden,
+      status: async (text: string | undefined) => { statuses.push(text); },
+      notify: async (text: string, { key }: { key: string }) => { notifications.push({ text, key }); },
+      cancelNotify: async (key: string) => { cancellations.push(key); }, },
     store: new Proxy({}, { get: forbidden }), settings: new Proxy({}, { get: forbidden }), clock: new Proxy({}, { get: forbidden }),
     model: new Proxy({}, { get: forbidden }), prompt: new Proxy({}, { get: forbidden }), tool: new Proxy({}, { get: forbidden }),
   };
@@ -66,7 +72,7 @@ async function fakeCore(enabled: boolean) {
     const run = async (index: number, value: any): Promise<any> => index === selected.length ? core(value) : selected[index]!.handler(host, value, next => run(index + 1, next));
     return run(0, event);
   }
-  return { hooks, on, state, writes, dispatch, processes: () => processes,
+  return { hooks, on, state, writes, dispatch, statuses, notifications, cancellations, processes: () => processes,
     holdCompactGet: () => {
       let entered!: () => void, release!: () => void;
       const seen = new Promise<void>(resolve => { entered = resolve; }), wait = new Promise<void>(resolve => { release = resolve; });
@@ -78,8 +84,8 @@ const toolEvent = (index: number) => ({ tool: `mcp__plugin_agent-hub_agent-hub__
 const viewEvent = (event: any, output: unknown, extra: Record<string, unknown> = {}) => ({ surface: "terminal", component: "ToolUse", requestId: event.tool_use_id,
   props: { tool: event.tool, tool_use_id: event.tool_use_id, input: Object.fromEntries(Object.entries(event).filter(([key]) => !["tool", "tool_use_id"].includes(key))), output, isRunning: false, isErrored: false, isInterrupted: false, ...extra } });
 const originalView = (event: any) => ({ type: "Original", props: {}, children: [structuredClone(event.props)] });
-async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "system") {
-  const host = await fakeCore(enabled);
+async function modelRun(enabled: boolean, mutation?: "tool" | "channel" | "system", options?: Record<string, string>) {
+  const host = await fakeCore(enabled, options);
   if (mutation === "tool") host.on("tool.call", async ($: unknown, e: any, next: any) => ({ ...await next(e), injected: "COUNTERFACTUAL_TOOL_MUTATION" }));
   if (mutation === "channel") host.on("session.receive", async ($: unknown, e: any, next: any) => next({ ...e, text: `${e.text} COUNTERFACTUAL_CHANNEL_MUTATION` }));
   if (mutation === "system") host.on("prompt.compose", async ($: unknown, e: any, next: any) => ({ sections: [...(await next(e)).sections, { id: "control", scope: "session", text: "COUNTERFACTUAL_SYSTEM_MUTATION" }] }));
@@ -117,6 +123,17 @@ test("actual registered hooks preserve model results, channel bodies and compose
   expect(on.host.writes.some(row => row.key.endsWith("compactRows"))).toBe(true);
   expect(JSON.stringify(on.host.writes)).not.toContain("PRIVATE");
   expect(JSON.stringify(on.views)).toContain("Original"); // The source row remains available after a toggle.
+}));
+
+test("every enabled signal preserves model inputs and the normal read count", async () => withElements(async () => {
+  const baseline = await modelRun(false), defaultSettings = await modelRun(true);
+  const signals = await modelRun(true, undefined, enabledSignals);
+  expect(signals.model).toEqual(baseline.model);
+  expect(signals.host.processes()).toBe(defaultSettings.host.processes());
+  expect(defaultSettings.host.statuses).toEqual([]);
+  expect(defaultSettings.host.notifications).toEqual([]);
+  expect(signals.host.statuses).toContain("ahub 0.37.0 · 1/1 peers · 1 review · 1 held");
+  expect(signals.host.notifications.map(({ key }) => key)).toEqual(["held:claude", "budget:claude", "permission"]);
 }));
 
 test("counterfactual model-facing mutations are detected independently for all three protected inputs", async () => withElements(async () => {

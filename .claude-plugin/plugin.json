@@ -3,5 +3,33 @@
   "version": "0.1.0",
   "description": "Optional read-only hub pane; fixture_only, native terminal receipt NOT RUN.",
   "types": "./types/index.d.ts",
-  "license": "MIT"
+  "license": "MIT",
+  "userConfig": {
+    "statusLine": {
+      "type": "string",
+      "title": "Hub status line",
+      "description": "Show a summary of the last fresh hub reading.",
+      "options": [
+        "off",
+        "summary"
+      ],
+      "default": "off"
+    },
+    "notify": {
+      "type": "string",
+      "title": "Hub notifications",
+      "description": "Notify when a proven attention fact first appears.",
+      "options": [
+        "off",
+        "attention"
+      ],
+      "default": "off"
+    },
+    "ahubPath": {
+      "type": "string",
+      "title": "Absolute path to the hub executable",
+      "description": "Leave empty to resolve the executable from PATH.",
+      "default": ""
+    }
+  }
 }

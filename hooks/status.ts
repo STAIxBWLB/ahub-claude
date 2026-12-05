@@ -11,7 +11,7 @@ export const older = (version: string, than: string): boolean => {
   return /^[^+]*-/.test(version) && !than.includes("-");
 };
 export type Binding = { root: string; projectId: string };
-export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";
+export type State = "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "invalid_path" | "timeout" | "nonzero" | "oversized" | "unrecognized";
 export type Peer = { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number; contextMark?: "!" | "!!" };
 export type PermissionAttention = { until: number; peer?: string };
 export type Reading = { state: State; fetchedAt?: number; version?: string; permission?: PermissionAttention; peers?: Peer[]; tasks?: { state: string; count: number }[]; missing?: string[] };
@@ -22,7 +22,7 @@ export const SENTENCES: Record<State, string> = {
   unavailable_version: "This hub is older than agent-hub 0.37.0 or cannot supply the companion's public fields.",
   unknown: "Hub status is unknown. Run /hub refresh.",
   binding: "The hub identity does not match the session project binding. Check the selected project and start a new session.",
-  missing_cli: "The ahub executable is unavailable.", timeout: "The ahub read timed out.",
+  missing_cli: "The ahub executable is unavailable.", invalid_path: "The ahubPath setting must be an absolute path to the hub executable.", timeout: "The ahub read timed out.",
   nonzero: "The ahub read failed.", oversized: "The ahub output exceeded the byte limit and was discarded.",
   unrecognized: "The ahub output was not recognized and was discarded.",
 };
@@ -107,6 +107,7 @@ export const FIXES: Partial<Record<State, string>> = {
   stale: "/hub refresh", unknown: "/hub refresh", timeout: "/hub refresh", nonzero: "/hub refresh", unrecognized: "/hub refresh", oversized: "/hub refresh",
   offline: "In a terminal, in this project's folder: ahub up", missing_cli: `In a terminal: ${UPGRADE}, so that the ahub executable is on PATH, then /hub refresh.`,
   unavailable_version: `In a terminal: ${UPGRADE}; the running hub keeps its old version until you stop it and start it again with ahub up; then /hub refresh.`, binding: "Start a new Claude Code session in the project folder.",
+  invalid_path: "In the plugin configuration, set ahubPath to an absolute executable path or clear it to use PATH.",
 };
 export const ONBOARDING = [
   "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",

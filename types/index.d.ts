@@ -1,6 +1,6 @@
 /** Public session-state contract. No host globals or persistence API declarations. */
 export type AgentHubCompanionReading = {
-  state: "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "timeout" | "nonzero" | "oversized" | "unrecognized";
+  state: "running" | "stale" | "partial" | "offline" | "unavailable_version" | "unknown" | "binding" | "missing_cli" | "invalid_path" | "timeout" | "nonzero" | "oversized" | "unrecognized";
   fetchedAt?: number;
   version?: string;
   permission?: { until: number; peer?: string };

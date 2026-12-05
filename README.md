@@ -37,7 +37,7 @@ Installed from the session's prompt, the plugin is active at once. Installed fro
 
 - **Claude Code** with the plugin (mod) API. The declared types are 2.1.337; the minimum version is not known yet ([COMPATIBILITY.md](COMPATIBILITY.md)).
 - **agent-hub (`ahub`) 0.37.0 or later** on `PATH`, or its absolute path in the `ahubPath` setting. Install or upgrade it with `bun add -g @staix/agent-hub@latest`. Context occupancy (`ctx N%`) needs 0.40.0 or later.
-- **A running hub for the project**: `ahub up` in the project's folder. Without one the pane says so and shows how to start it.
+- **A running hub for the project.** A first project needs agent-hub's one-time setup first ([agent-hub Quick start](https://github.com/STAIxBWLB/agent-hub#quick-start): `ahub setup` once, then `ahub init` in the project's folder); after that, `ahub up` in the project's folder starts the hub. Without one the pane says so and shows how to start it.
 
 # Use
 
@@ -78,7 +78,7 @@ Never a message body, title, note, path or tool output. Subagent calls add no ro
 
 # Access and privacy
 
-- **Reads:** one `ahub --project <root> status --json` per refresh, in the project's folder, with a 5-second timeout and a 256 KiB output limit. Nothing else: no task board, no project inventory, no message bodies.
+- **Reads:** one `ahub --project <root> status --json` per refresh, in the project's folder, with a 5-second timeout; output over 256 KiB, or truncated by the host, is discarded unread. Nothing else: no task board, no project inventory, no message bodies.
 - **Effects:** only your own commands (typed `/hub ...` or a pane key) open the pane or start a read; the same command from the model or another plugin returns text only. The companion never changes the hub, approves, sends, settles or starts anything, and never changes what the model reads (tool results, queued messages and the system prompt stay as they were).
 - **Kept:** in this session's state only: the last checked projection of the reading (versions, peer states and counts, task counts), the compact rows' ids, the keys of sent notifications and, with `activityRows` on, the hub call rows. No raw output, path, message, title or credential is kept, and nothing is written to files or storage that outlives the session. The one log write is the pane's `h` key: it shows the fixed help text through Claude Code's log, so those help lines also reach its debug log; no reading, project path or hub data is logged.
 - **Project binding:** each reading must come from this session's project folder and the hub first seen in the session; a different one is refused and shown.
@@ -89,7 +89,7 @@ The pane's second line is a fixed sentence for its state; the line after it is t
 
 | Pane says | What to do |
 | --- | --- |
-| No hub is running for this project. | In a terminal, in the project's folder: `ahub up`, then `/hub refresh`. |
+| No hub is running for this project. | In a terminal, in the project's folder: `ahub up`, then `/hub refresh`. In a project never set up for agent-hub, follow the [agent-hub Quick start](https://github.com/STAIxBWLB/agent-hub#quick-start) (`ahub init`) first. |
 | The ahub executable is unavailable. | Install agent-hub: `bun add -g @staix/agent-hub@latest`, so that `ahub` is on `PATH` (or set `ahubPath`), then `/hub refresh`. |
 | This hub is older than agent-hub 0.37.0 ... | Upgrade with `bun add -g @staix/agent-hub@latest`; the running hub keeps its old version until you stop it and start it again with `ahub up`; then `/hub refresh`. |
 | The ahubPath setting points to no executable. / must be an absolute path | Correct `ahubPath` in the plugin configuration, or clear it to use `PATH`. |

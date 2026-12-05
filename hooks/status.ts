@@ -48,6 +48,8 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
   const result: Reading = { state: "running", fetchedAt, missing };
   if (typeof raw.version === "string" && SEMVER.test(raw.version) && raw.version.length <= LIMITS.maxText) result.version = raw.version;
   else missing.push("version");
+  // An older hub is named before its rows are decoded: its rows follow an older schema and must not turn into "unrecognized".
+  if (result.version && older(result.version, MIN_AHUB)) return { state: "unavailable_version", fetchedAt, version: result.version };
   if (object(raw.peers) && Object.keys(raw.peers).length <= LIMITS.maxRows) {
     result.peers = Object.entries(raw.peers).map(([id, peer]) => {
       if (!scalar(id) || !object(peer)) throw new CompanionError("unrecognized");

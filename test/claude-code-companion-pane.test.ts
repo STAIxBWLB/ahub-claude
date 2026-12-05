@@ -63,6 +63,7 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(projectReading(raw({}, { version: "0.38.0-rc.1" }), binding, 1).state).not.toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.37.0-rc.1" }), binding, 1).state).toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.37.0+build.5" }), binding, 1).state).not.toBe("unavailable_version");
+    expect(projectReading(raw({ legacy: "idle" } as never, { version: "0.36.9" }), binding, 1).state).toBe("unavailable_version");
     const rcBuild = projectReading(raw({}, { version: "0.37.0-rc.1+build.5" }), binding, 1);
     expect(rcBuild.version).toBe("0.37.0-rc.1+build.5"); expect(rcBuild.state).toBe("unavailable_version");
     expect(doctorLines({ state: "partial", peers: [] }, {}).find(line => line.startsWith("Hub version"))).toContain("Fix: In a terminal:");
@@ -172,6 +173,17 @@ describe("R3 /hub doctor and /hub help", () => {
     await controller.refresh();
     const text = await controller.command("doctor", "composer", root);
     expect(calls).toHaveLength(1); expect(text).toContain("Hub: not running for this project.");
+  });
+  test("a doctor whose read cannot publish answers instead of rejecting unhandled", async () => {
+    const unhandled: unknown[] = [], onUnhandled = (reason: unknown) => { unhandled.push(reason); };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const controller = new CompanionController({ realRoot: async () => root, now: () => 10000, toggle: () => {},
+        run: async () => ok(raw({})), publish: () => Promise.reject(new Error("state write failed")) });
+      const text = await controller.command("doctor", "composer", root);
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(text).toContain("Hub doctor:"); expect(unhandled).toEqual([]);
+    } finally { process.off("unhandledRejection", onUnhandled); }
   });
   test("a stale reading drops the budget pause label with Needs you", () => {
     const reading = projectReading(raw({ budget: peer("paused", { paused: "budget: x" }) }), binding, 1000);

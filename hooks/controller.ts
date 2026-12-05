@@ -47,11 +47,12 @@ export class CompanionController {
     const recent = this.lastGeneration === this.generation && this.ports.now() - this.lastArrived < 1000;
     if (argument === "doctor" && !recent) {
       // Start a read unless a current one is in flight (a retired one is marked pending, and its cleanup starts the current read).
-      if (!(this.flight && this.flightGeneration === this.generation)) void this.refresh();
+      // A failed publication rejects the read; doctor reports what it has instead of an unhandled rejection.
+      if (!(this.flight && this.flightGeneration === this.generation)) this.refresh().catch(() => {});
       // Wait for the read itself, never for a refresh an event queues behind it: at most the retired read, then the current one.
       for (let hop = 0; hop < 2 && this.flightRead; hop++) {
         const read = this.flightRead, generation = this.flightGeneration;
-        await read;
+        await read.catch(() => {});
         if (generation === this.generation) break;
       }
     }

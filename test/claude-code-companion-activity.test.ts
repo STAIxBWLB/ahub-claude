@@ -386,3 +386,20 @@ test("a /clear whose empty write fails still never lets the next conversation re
   expect(host.activity().errors).toBe(0);
   expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
 });
+
+test("a pane draw that read before a failed clear was committed shows none of the retired rows", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1600, () => ({ result: "x", text: "x", ref: "r", isError: true }));
+  host.fail(true);
+  await host.dispatch("session.end", { reason: "clear" });
+  host.fail(false);
+  let release!: () => void;
+  host.holdActivity(new Promise<void>(resolve => { release = resolve; }));
+  const drawing = host.pane();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  host.holdActivity(undefined);
+  await host.call("hub_task_done", 1601, () => ({ result: "ok", text: "ok", ref: "r" }));
+  release();
+  expect((await drawing).join("\n")).not.toContain("hub_send");
+});

@@ -417,8 +417,9 @@ test("/clear redraws a drawn pane at once, though the retired member's empty wri
   host.holdNextSet(new Promise<void>(() => {}));
   await host.call("hub_review", 1701);
   expect((await host.pane()).join("\n")).toContain("hub_send");
+  const before = host.invalidations.length;
   await host.dispatch("session.end", { reason: "clear" });
-  expect(host.invalidations).toEqual(["ui.render"]);
+  expect(host.invalidations.slice(before)).toEqual(["ui.render"]);
   expect((await host.pane()).join("\n")).not.toContain("hub_send");
 });
 
@@ -441,4 +442,21 @@ test("an activity read that never settles holds no part of the pane", async () =
   host.holdActivity(new Promise<void>(() => {}));
   const pane = (await host.pane()).join("\n");
   expect(pane).toContain("Keys:"); expect(pane).toContain("hub_send");
+});
+
+test("each row change redraws the pane at once, though its write is stalled", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.holdNextSet(new Promise<void>(() => {}));
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const call = host.call("hub_send", 2000, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
+  await host.settle();
+  const opened = host.invalidations.length;
+  expect(opened).toBe(1);
+  finish(); await call;
+  expect(host.invalidations.length).toBe(2);
+  expect((await host.pane()).join("\n")).toContain("hub_send: error");
+  await host.dispatch("prompt.submit", { origin: { kind: "composer" }, text: "hi" }, () => ({}));
+  expect(host.invalidations.length).toBe(3);
 });

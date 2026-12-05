@@ -23,6 +23,8 @@ function changeActivity($: EngineInterface, log: ActivityLog, change: (activity:
   // An unchanged list is written again only while the last write failed, so a later change retries it.
   if (after === log.value && !log.unwritten) return Promise.resolve();
   log.value = after;
+  // The pane draws this record, so it is drawn again now, whatever becomes of the write.
+  try { $.ui.invalidate("ui.render"); } catch { /* The next redraw shows it. */ }
   return flushActivity($, log);
 }
 /** At most one write in flight per log, and at most one more owed: changes made meanwhile only mark the list dirty,

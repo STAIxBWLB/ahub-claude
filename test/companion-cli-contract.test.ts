@@ -48,13 +48,20 @@ test("every status field the reader touches is a listed path, and the closed set
   for (const m of status.matchAll(/\braw\.(\w+)(?:\.(first)\b)?/g)) touched.add(m[2] && m[1] === "needs" ? `${m[1]}.${m[2]}` : m[1]!);
   for (const m of status.matchAll(/\bpeer\.(\w+)/g)) touched.add(`peers.<id>.${m[1]}`);
   for (const m of status.matchAll(/\bfirst\??\.(\w+)/g)) touched.add(`needs.first.${m[1]}`);
+  for (const m of status.matchAll(/\bcontext\??\.(\w+)/g)) touched.add(`peers.<id>.context.${m[1]}`);
   // a guard against the scan finding nothing: these are the paths the readers are known to use today
   expect([...touched].sort()).toEqual([
     "cwd", "needs", "needs.first", "needs.first.kind", "needs.first.level", "needs.first.peer", "needs.first.until",
-    "peers", "peers.<id>.attached", "peers.<id>.needsReview", "peers.<id>.paused", "peers.<id>.queued", "peers.<id>.state",
+    "peers", "peers.<id>.attached", "peers.<id>.context", "peers.<id>.context.freshness", "peers.<id>.context.used", "peers.<id>.needsReview", "peers.<id>.paused", "peers.<id>.queued", "peers.<id>.state",
     "projectId", "tasks", "version",
   ]);
   for (const path of touched) expect(contract.status[path], `${path} is not a listed status path`).toBeDefined();
+  // The scans above read dot access only, so a bracket read of ahub output (`raw["x"]`, `peer?.["x"]`, `context[key]`) is refused outright.
+  const bracket = /\b(?:raw|peer|context|first|needs)\??\.?\s*\[[^\]]*\]/.exec(status)?.[0];
+  expect(bracket, `hooks/status.ts reads ahub output with bracket access (${bracket}); use a dot path the contract lists (contract.status)`).toBeUndefined();
+  // Destructuring escapes the dot scan the same way (`const { measuredAt } = context`).
+  const destructured = /\{[^{}]*\}\s*=\s*(?:raw|peer|context|first|needs)\b/.exec(status)?.[0];
+  expect(destructured, `hooks/status.ts destructures ahub output (${destructured}); use a dot path the contract lists (contract.status)`).toBeUndefined();
   // closed sets: peer states and task states in the reader are the contract's lists
   const quoted = (source: string) => [...source.matchAll(/"([a-z_]+)"/g)].map(m => m[1]!);
   const peerStates = /\[("idle"[^\]]*)\]\.includes\(String\(peer\.state\)\)/.exec(status)?.[1];
@@ -68,6 +75,41 @@ test("every status field the reader touches is a listed path, and the closed set
   expect(status).toContain('peer.paused !== "manual"');
   expect(contract.status["needs.first.level"].values).toContain("act");
   expect(contract.status["needs.first.kind"].presence).toContain("approval");
+});
+
+// The text scan above sees only names it knows. This one runs the reader on a complete status through a recording proxy, so
+// any read reaches it whatever the syntax (alias, destructuring, bracket, spread): every property touched must be a listed path.
+export function touchedPaths(read: (raw: unknown) => unknown, raw: unknown): Set<string> {
+  const seen = new Set<string>();
+  const wrap = (value: unknown, path: string[]): unknown => value === null || typeof value !== "object" ? value : new Proxy(value as object, {
+    get(target, key, receiver) {
+      const result = Reflect.get(target, key, receiver);
+      if (typeof key !== "string" || (Array.isArray(target) && (key === "length" || /^\d+$/.test(key)))) return Array.isArray(target) ? wrap(result, path) : result;
+      if (typeof result === "function") return result;
+      // Keys of the two maps are data, not field names: a peer's id and a task state.
+      const next = path.length === 1 && path[0] === "peers" ? [...path, "<id>"] : path.length === 1 && path[0] === "tasks" ? [...path, "<state>"] : [...path, key];
+      seen.add(next.join("."));
+      return wrap(result, next);
+    },
+    ownKeys(target) { return Reflect.ownKeys(target); },
+  });
+  read(wrap(raw, []));
+  return seen;
+}
+// peers.<id> and tasks.<state> are entries of the listed maps peers and tasks.
+const unlistedPath = (path: string) => !(path in contract.status) && path !== "peers.<id>" && path !== "tasks.<state>";
+test("a run of the reader on a complete status touches only listed paths", async () => {
+  const { bindStatus, projectReading } = await import("../hooks/status.ts");
+  const root = "/fixture/contract root";
+  const raw = { cwd: root, projectId: "p_contract", version: "0.52.0", tasks: { in_review: 1, in_progress: 2 },
+    needs: { state: "act", act: 1, watch: 0, first: { kind: "approval", level: "act", until: Date.now() + 60000, peer: "claude" } },
+    peers: { claude: { state: "idle", queued: 1, attached: true, needsReview: 1, paused: "budget: tokens", pullOnly: false, context: { used: 0.91, freshness: "fresh" }, detached: { cause: "x", command: "y" } } } };
+  const touched = touchedPaths(value => { const binding = bindStatus(value, root); return projectReading(value, binding, Date.now()); }, raw);
+  const unlisted = [...touched].filter(unlistedPath);
+  expect(unlisted, `hooks/status.ts reads paths the contract does not list: ${unlisted.join(", ")}; add them to the contract (agent-hub docs/contracts) or stop reading them`).toEqual([]);
+  expect(touched).toContain("peers.<id>.context.used");
+  const aliased = touchedPaths(value => { const snapshot = (value as any).peers.claude.context; return snapshot.measuredAt; }, raw);
+  expect([...aliased].filter(unlistedPath)).toEqual(["peers.<id>.context.measuredAt"]);
 });
 
 test("the attention view reads only the closed projection the status reader builds, never ahub's raw output", () => {

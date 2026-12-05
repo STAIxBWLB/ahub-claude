@@ -4,7 +4,7 @@ export type AgentHubCompanionReading = {
   fetchedAt?: number;
   version?: string;
   permission?: { until: number; peer?: string };
-  peers?: { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true }[];
+  peers?: { id: string; state: string; queued?: number; attached?: boolean; needsReview?: number; budgetPaused?: true; contextUsed?: number; contextMark?: "!" | "!!" }[];
   tasks?: { state: string; count: number }[];
   missing?: string[];
 };

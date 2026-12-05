@@ -300,3 +300,43 @@ test("status-only read set never requests realistic oversized board or global pr
     expect(Object.hasOwn(h.published[0]!, "board")).toBe(false);
   }
 });
+describe("#8 per-peer context occupancy", () => {
+  const withContext = (context: unknown) => ({ ...status, peers: { claude: { ...status.peers.claude, ...(context === undefined ? {} : { context }) } } });
+  const peerLine = (reading: Reading) => lines(reading, reading.fetchedAt!).find(line => line.startsWith("claude: "))!;
+  test("a fresh reading renders a whole percent with ! from 70% and !! from 90% (AC1)", () => {
+    for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
+      const reading = projectReading(withContext({ used, freshness: "fresh" }), binding, 100);
+      expect(reading.peers![0]!.contextUsed).toBe(Number(/ctx (\d+)%/.exec(text)![1]));
+      expect(peerLine(reading)).toContain(text);
+    }
+    expect(peerLine(projectReading(withContext({ used: 0.74, freshness: "fresh" }), binding, 100))).toBe("claude: idle; queue 2; ctx 74% !; attached true; held 1");
+  });
+  test("stale, unknown, null, out-of-range, non-object and absent readings show nothing and leave the state alone (AC2)", () => {
+    const baseline = projectReading(withContext(undefined), binding, 100);
+    for (const context of [{ used: 0.5, freshness: "stale" }, { used: 0.5, freshness: "unknown" }, { used: null, freshness: "fresh" }, { used: 1.2, freshness: "fresh" }, { used: -0.1, freshness: "fresh" },
+      { used: Number.NaN, freshness: "fresh" }, { used: "0.5", freshness: "fresh" }, { used: 0.5 }, "0.5", 0.5, [0.5], null, undefined]) {
+      const reading = projectReading(withContext(context), binding, 100);
+      expect(reading.peers![0]).not.toHaveProperty("contextUsed");
+      expect(reading.state).toBe(baseline.state); expect(reading.missing).toEqual(baseline.missing);
+      expect(peerLine(reading)).not.toContain("ctx");
+    }
+  });
+  test("a fresh context reading is not drawn once the reading has aged to stale or unknown (AC2)", () => {
+    const reading = projectReading(withContext({ used: 0.91, freshness: "fresh" }), binding, 100);
+    const peer = (now: number) => lines(reading, now).find(line => line.startsWith("claude:"))!;
+    expect(peer(100)).toContain("ctx 91% !!");
+    expect(peer(100 + 60001)).not.toContain("ctx"); expect(peer(50)).not.toContain("ctx");
+  });
+  test("one status read per refresh, as before (AC3)", async () => {
+    const h = harness([response(withContext({ used: 0.91, freshness: "fresh" }))]); await h.controller.refresh();
+    expect(h.cli.calls).toHaveLength(1); expect(h.published[0]!.peers![0]!.contextUsed).toBe(91);
+  });
+  test("no attention line results from any context value (AC5)", async () => {
+    const { attentionLines } = await import("../hooks/attention.ts");
+    const quiet = { ...status, peers: { claude: { state: "idle", queued: 0, attached: true, needsReview: 0 } } };
+    for (const used of [0.5, 0.75, 0.95, 1]) {
+      const reading = projectReading({ ...quiet, peers: { claude: { ...quiet.peers.claude, context: { used, freshness: "fresh" } } } }, binding, 100);
+      expect(attentionLines(reading, root, 101)).toEqual([]);
+    }
+  });
+});

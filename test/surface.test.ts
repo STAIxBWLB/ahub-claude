@@ -60,6 +60,8 @@ export function forbidden(sources: Map<string, string>): string[] {
   // Timer and network names are refused wherever they appear as code, called or merely referenced.
   const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval(?![^ ])`, "setInterval"], [String.raw`(?<![^ ])setTimeout(?![^ ])`, "setTimeout"],
     [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask)(?![^ ])`, "timer"],
+    // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
+    [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
     [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch(?![^ ])`, "fetch("],
     [String.raw`${$} \[`, "computed $[...]"], [String.raw`${$} \. \w+ \[`, "computed $.<namespace>[...]"],
     [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"],
@@ -74,6 +76,12 @@ export function forbidden(sources: Map<string, string>): string[] {
   return [...sources].flatMap(([name, source]) => {
     const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split(/\r\n?|\n|[\u2028\u2029]/);
     const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
+    // A forbidden name is refused as a string too (obj["setTimeout"]), and a string with an escape where the ledger reads
+    // a name (a hook event, a state key or plugin) is refused, since the scan does not decode escapes.
+    const NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "queueMicrotask", "fetch", "store", "env", "clock"]);
+    const named = tokens.flatMap(token => token.string !== undefined && NAMES.has(token.string) ? [report(token.line, "forbidden name as a string")] : []);
+    const escapes = tokens.flatMap((token, i) => token.escaped && (tokens[i - 2]?.text === "on" || tokens[i - 2]?.text === "key" || tokens[i - 2]?.text === "plugin")
+      ? [report(token.line, "escaped name")] : []);
     // A state reference is never spread into another object: { ...READING, key: "x" } would make a key the ledger cannot see.
     // $ has two canonical uses and no other: a direct call $.<ns>.<member>(...), or a parameter, of a hook (`async ($, ...`)
     // or of a helper declared `function name($: ...)` in hooks/, whose own $ uses are scanned here. Parentheses, aliases,
@@ -124,7 +132,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -177,7 +185,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const ratio = ({ if: () => 4 }).if() / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ["const weights = { await: 2 }; const ratio = weights.await / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ['await this.ports["run"](call);', "port access not canonical"], ["const r = this.ports.run; await r(call);", "port access not canonical"],
-    ['on("tool.call", { tool: { name: "Bash" } }, async () => {});', "hook matcher not flat"]] as const) {
+    ['on("tool.call", { tool: { name: "Bash" } }, async () => {});', "hook matcher not flat"],
+    ['const t = globalThis["setTimeout"];', "global or dynamic access"], ['const t = timers["setTimeout"];', "forbidden name as a string"],
+    ['const K = { plugin: "agent-hub-companion", key: "\\reading" };', "escaped name"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

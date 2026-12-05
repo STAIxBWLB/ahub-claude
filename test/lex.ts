@@ -2,7 +2,7 @@
 // (single quotes rewritten as double), template text becomes one opaque token while its `${...}` code is lexed, and
 // `?.` reads as `.` (or nothing before `[` and `(`). The scans then match token sequences, so spacing, line breaks,
 // comments and string contents cannot hide or fake a form. Not a parser: it reads tokens, not meaning.
-export type Token = { text: string; line: number; string?: string };
+export type Token = { text: string; line: number; string?: string; escaped?: true };
 
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
@@ -28,10 +28,11 @@ export function lex(input: string): Token[] {
     if (source.startsWith("//", i)) { while (i < source.length && source[i] !== "\n") i++; continue; }
     if (source.startsWith("/*", i)) { const end = source.indexOf("*/", i + 2); const stop = end < 0 ? source.length : end + 2; line += source.slice(i, stop).split("\n").length - 1; i = stop; continue; }
     if (c === '"' || c === "'") {
-      let j = i + 1, value = "";
-      while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { value += source[j + 1]; j += 2; continue; } value += source[j]; j++; }
+      // An escape is not decoded: the token is marked, and the scans refuse an escaped string where a name is expected.
+      let j = i + 1, value = "", escaped = false;
+      while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { escaped = true; value += source[j] + source[j + 1]; j += 2; continue; } value += source[j]; j++; }
       // Spaces inside a string are escaped, so the space-joined text has no token boundary inside a string.
-      push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); i = j + 1; continue;
+      push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); if (escaped) out.at(-1)!.escaped = true; i = j + 1; continue;
     }
     if (c === "`") { i++; template(); continue; }
     if (c === "{") { stack.push("brace"); push("{", line); i++; continue; }

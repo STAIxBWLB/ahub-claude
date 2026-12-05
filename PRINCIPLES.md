@@ -1,0 +1,68 @@
+# Principles
+
+What the companion promises, what each promise does not say, and the tests that hold it. `test/principles.test.ts` fails when a named test no longer exists. The host hooks and calls the module uses are listed in [surface.txt](surface.txt).
+
+# It reads and changes nothing in the hub or the turn
+
+- **Means:** it never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never rewrites a tool result, a channel delivery or the system prompt.
+- **Does not say:** that the commands it prints are safe to run; they are the person's, in a terminal.
+- **Checked by:**
+  - `test/claude-code-companion-model-input.test.ts`: actual registered hooks preserve model results, channel bodies and composed system prompt ON/OFF while UI changes
+  - `test/claude-code-companion-model-input.test.ts`: counterfactual model-facing mutations are detected independently for all three protected inputs
+  - `test/companion-cli-contract.test.ts`: every ahub command the companion runs or types is a listed argv form
+
+# A line holds ids, states and counts, never content
+
+- **Means:** only closed status fields are copied; no task text, note, review body, message, path or log line reaches state or a drawn line.
+- **Does not say:** that peer ids are not shown; they are.
+- **Checked by:**
+  - `test/claude-code-companion-status.test.ts`: status root stays literal; only counts and peers are copied
+  - `test/claude-code-companion-contract.test.ts`: closed projection drops all detail, paths, doing, notes, review bodies and unknown text
+  - `test/companion-cli-contract.test.ts`: every status field the reader touches is a listed path, and the closed sets it recognises are the contract's
+
+# One bounded read per refresh, no timer
+
+- **Means:** one `ahub --project <root> status --json` with fixed timeout and byte limits, coalesced, at least a second apart, started only by session start, a turn end, a finished hub tool, or the person.
+- **Does not say:** how long ahub itself takes.
+- **Checked by:**
+  - `test/claude-code-companion-status.test.ts`: only bounded event reads, interval and one inflight coalescing; no unsolicited loop
+  - `test/claude-code-companion-status.test.ts`: status-only read set never requests realistic oversized board or global project inventories
+  - `test/claude-code-companion-pane.test.ts`: a doctor during a read in flight joins it and schedules no second read
+  - `test/surface.test.ts`: no timer, store, env, network or dynamic $ access anywhere under hooks/
+
+# Only the person's own command has effects
+
+- **Means:** a slash command from any origin but `composer` gets the same text with no read, state or pane change.
+- **Does not say:** that a key press in the pane is checked for origin; only the person can press it.
+- **Checked by:**
+  - `test/claude-code-companion-status.test.ts`: non-composer answers match composer without any process, state or UI effect
+  - `test/claude-code-companion-pane.test.ts`: a non-composer origin gets text only and no read
+
+# Nothing outlives the session
+
+- **Means:** the last projection and the expanded tool-row ids live in per-session state only, cleared on `/clear` and exit; nothing goes to `$.store`, settings or a log.
+- **Does not say:** that the host forgets a pane's placement.
+- **Checked by:**
+  - `test/claude-code-companion-model-input.test.ts`: clear and real exit clear preseeded compact IDs without a press or prior render
+  - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
+  - `test/surface.test.ts`: surface.txt lists exactly the hooks, $ calls, state keys and processes the module uses
+
+# A display fault never reaches a tool result or a turn
+
+- **Means:** the tool and turn hooks return exactly what the engine returned; a failed read or draw is caught and shows a state, never an error in the turn.
+- **Does not say:** that every draw succeeds on every surface; no surface is natively qualified.
+- **Checked by:**
+  - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
+  - `test/claude-code-companion-status.test.ts`: malformed/schema/bytes/timeout/nonzero failures have fixed projection only
+
+# Its cost is measured
+
+- **Means:** the module's own work has a printed figure and a budget many times above it.
+- **Does not say:** the host's share or the ahub process's time; those are not measured here, and no figure is a native receipt.
+- **Checked by:**
+  - `test/cost.test.ts`: the bounded payload is at the byte and row limits
+- **Figures** (2026-12-05, Apple M5 Max, Bun 1.4.4, worst of three runs after a warm-up; budgets in brackets):
+  - parse and project a 262144-byte, 256-peer status: 0.13 ms (20 ms)
+  - pane rows for 256 peers: 0.05 ms (5 ms)
+  - attention lines for 256 peers: 0.01 ms (5 ms)
+  - one non-hub tool call through the registered hook: under 0.001 ms (1 ms), the same after 300 calls

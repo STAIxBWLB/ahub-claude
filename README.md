@@ -47,7 +47,7 @@ C0's complete "what needs me?" console procedure counts **2 actions** from a foc
 
 # Checks and limits
 
-The shipped host declaration SHA-256 is pinned in [host-contract-v1.json](host-contract-v1.json). It is supplied outside this repo and never copied into Bun's global types. The module uses its declared `Register`, `origin.kind`, `turn.complete`, `session.root`, `fs.stat`, `process.run`, `state` and pane APIs. No host API signatures are invented locally.
+The shipped host declaration SHA-256 is pinned in [host-contract-v1.json](host-contract-v1.json). It is supplied outside this repo and never copied into Bun's global types. Every host hook, call, state key and process the module uses is listed in [surface.txt](surface.txt), checked against `hooks/` by `test/surface.test.ts`. What it promises and the test holding each promise are in [PRINCIPLES.md](PRINCIPLES.md). No host API signatures are invented locally.
 
 Read-set revision 2 supersedes the C0 fixture read candidates and the first C1 implementation. Reads use exactly `ahub --project <literal root> status --json`, once per refresh, with cwd the same root and 5000 ms timeout. `process.run` declares a 4 MiB cap **per stream**; it has no caller byte-limit option. This adapter rejects truncation and more than 262144 combined UTF-8 bytes before parsing. It does not claim that the host stops producing at 262144 bytes. Rows are bounded at 256 and public scalars at 240 characters. A host rejection after the timeout is classified by elapsed time; a structured ENOENT is missing CLI; an unclassified rejection stays unknown.
 

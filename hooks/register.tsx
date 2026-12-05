@@ -18,12 +18,15 @@ const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
  * a conversation before /clear) is refused instead of publishing its stale list. `inherit`: after a reload with rows
  * on, the first change takes the rows over: running rows from the previous copy close as interrupted (their closes
  * belong to that copy, refused from then on), while everything it committed before that change is kept. */
-type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity> };
+type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity>; cleared?: boolean };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
     if (epoch !== queue.epoch()) return;
-    if (queue.value === undefined || queue.version === undefined) {
+    // A clear whose empty write failed stands: the retired rows are never read back, and the next write is
+    // unconditional, so it commits the clear with this change.
+    if (queue.cleared) queue.value ??= EMPTY;
+    else if (queue.value === undefined || queue.version === undefined) {
       const held = await $.state.get(ACTIVITY);
       if (epoch !== queue.epoch()) return;
       const stored = activityOf(held.value), now = Date.now();
@@ -33,13 +36,13 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
     const changes = [...queue.pending, change];
     const after = changes.reduce((activity, apply) => apply(activity), queue.value);
     if (after === queue.value && !queue.inherit && !queue.pending.length) return;
-    const written = await $.state.set(ACTIVITY, after, { ifVersion: queue.version });
+    const written = await $.state.set(ACTIVITY, after, queue.cleared ? undefined : { ifVersion: queue.version });
     if (epoch !== queue.epoch()) return;
     // Refused: another writer won after this dispatch's moment, which a re-read here would only repeat. The change
     // waits, and the next change (another dispatch, a fresh moment) replays it over what that writer committed.
     // ponytail: replay waits for a next change; at most 64 wait, the oldest dropped first.
     if (written.isSet === false) { queue.value = undefined; queue.pending = changes.slice(-64); return; }
-    queue.value = after; queue.version = written.version; queue.inherit = false; queue.pending = [];
+    queue.value = after; queue.version = written.version; queue.inherit = false; queue.pending = []; queue.cleared = false;
   });
   queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
   return run;
@@ -52,14 +55,16 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
  * a /clear with rows off has no state effect. Never queued behind a slow change; later changes wait on it. */
 function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
   queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep"; queue.pending = [];
+  queue.cleared = mode === "empty";
   const run = queue.claiming.then(async () => {
     if (mode === "keep") return;
     if (mode === "retire") {
       const stored = activityOf((await $.state.get(ACTIVITY)).value);
       if (!stored.rows.length && !stored.errors) return;
     }
+    queue.cleared = true;
     const written = await $.state.set(ACTIVITY, EMPTY);
-    queue.value = EMPTY; queue.version = written.version;
+    queue.value = EMPTY; queue.version = written.version; queue.cleared = false;
   });
   queue.claiming = queue.tail = run.catch(() => { /* The next change reloads. */ });
   return run;
@@ -434,7 +439,7 @@ export const register: Register = (on, options) => {
     let activity: ReturnType<typeof activityLines> | undefined;
     // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was. A draw that began
     // before a /clear reads the retired conversation's moment, so it shows no rows.
-    if (activityOn) try { const held = await $.state.get(ACTIVITY); if (epoch === uiEpoch) activity = activityLines(activityOf(held.value), Date.now()); } catch { activity = undefined; }
+    if (activityOn) try { const held = await $.state.get(ACTIVITY); if (epoch === uiEpoch && !activityQueue.cleared) activity = activityLines(activityOf(held.value), Date.now()); } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [

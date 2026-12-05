@@ -373,3 +373,16 @@ test("a first call refused across a reload is replayed at the next change over t
   expect(after.activity().errors).toBe(1);
   expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"], ["hub_review", "returned"]]);
 });
+
+test("a /clear whose empty write fails still never lets the next conversation read the retired rows", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1500, () => ({ result: "x", text: "x", ref: "r", isError: true }));
+  host.fail(true);
+  await host.dispatch("session.end", { reason: "clear" });
+  host.fail(false);
+  expect((await host.pane()).join("\n")).not.toContain("hub_send");
+  await host.call("hub_task_done", 1501, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().errors).toBe(0);
+  expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
+});

@@ -30,7 +30,7 @@ export function lex(input: string): Token[] {
     if (c === '"' || c === "'") {
       // An escape is not decoded: the token is marked, and the scans refuse an escaped string where a name is expected.
       let j = i + 1, value = "", escaped = false;
-      while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { escaped = true; value += source[j] + source[j + 1]; j += 2; continue; } value += source[j]; j++; }
+      while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { escaped = true; if (source[j + 1] === "\n") line++; value += source[j] + source[j + 1]; j += 2; continue; } value += source[j]; j++; }
       // Spaces inside a string are escaped, so the space-joined text has no token boundary inside a string.
       push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); if (escaped) out.at(-1)!.escaped = true; i = j + 1; continue;
     }

@@ -80,6 +80,13 @@ export function forbidden(sources: Map<string, string>): string[] {
     // a name (a hook event, a state key or plugin) is refused, since the scan does not decode escapes.
     const NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "queueMicrotask", "fetch", "store", "env", "clock"]);
     const named = tokens.flatMap(token => token.string !== undefined && NAMES.has(token.string) ? [report(token.line, "forbidden name as a string")] : []);
+    // hooks/ imports only its own files (./ or ../) and the host's type-only module, so no process, network or timer
+    // API arrives through a module the ledger does not read.
+    const imports = tokens.flatMap((token, i) => (token.text === "import" || token.text === "from" || token.text === "require")
+      && tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]?.string !== undefined
+      && !/^\.\.?\//.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
+      && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
+      ? [report(token.line, "import outside hooks/")] : []);
     const escapes = tokens.flatMap((token, i) => token.escaped && (tokens[i - 2]?.text === "on" || tokens[i - 2]?.text === "key" || tokens[i - 2]?.text === "plugin")
       ? [report(token.line, "escaped name")] : []);
     // A state reference is never spread into another object: { ...READING, key: "x" } would make a key the ledger cannot see.
@@ -128,11 +135,12 @@ export function forbidden(sources: Map<string, string>): string[] {
     });
     const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
     // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
+    // The key is a plain name (a letter, then letters, digits, _ or -), so the ledger line spells it exactly.
     const canonical = ["{", "plugin", ":", null, ",", "key", ":", "*", "}"];
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
-      && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
+      && !canonical.every((want, k) => want === null || (want === "*" ? /^[A-Za-z][\w-]*$/.test(tokens[i - 3 + k]?.string ?? "") : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes, ...imports];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -187,7 +195,10 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['await this.ports["run"](call);', "port access not canonical"], ["const r = this.ports.run; await r(call);", "port access not canonical"],
     ['on("tool.call", { tool: { name: "Bash" } }, async () => {});', "hook matcher not flat"],
     ['const t = globalThis["setTimeout"];', "global or dynamic access"], ['const t = timers["setTimeout"];', "forbidden name as a string"],
-    ['const K = { plugin: "agent-hub-companion", key: "\\reading" };', "escaped name"]] as const) {
+    ['const K = { plugin: "agent-hub-companion", key: "\\reading" };', "escaped name"],
+    ['const K = { plugin: "agent-hub-companion", key: "" };', "state reference not canonical"],
+    ["const K = { plugin: 'agent-hub-companion', key: 'a\"b' };", "state reference not canonical"],
+    ['import { spawn } from "node:child_process";', "import outside hooks/"], ['const cp = await import("node:child_process");', "import outside hooks/"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

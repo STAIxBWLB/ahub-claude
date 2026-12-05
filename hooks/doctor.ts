@@ -11,7 +11,7 @@ export const HELP = [
   "/hub console: print the command that opens the hub console in a terminal.",
   "/hub doctor: check the setup with at most one read.",
   "/hub help: this text.",
-  "Pane keys while the pane has focus: r refresh, c console command, h help.",
+  "Pane keys while the pane has focus: r refresh, h help. The pane shows the console command; /hub console prints it.",
   "It never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never changes what the model reads.",
   "The hub is read once at session start, after each of your turns and after a hub tool call, and on your /hub command or r key; nothing runs on a timer.",
 ];

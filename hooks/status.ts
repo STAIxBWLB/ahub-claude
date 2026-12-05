@@ -113,7 +113,7 @@ const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", 
 const groupOf = (p: Peer, fresh: boolean, permissionPeer?: string): number => fresh && ((p.needsReview ?? 0) > 0 || p.budgetPaused || p.id === permissionPeer) ? 0
   : p.state === "busy" ? 1 : p.state === "idle" ? 2 : p.state === "paused" ? 3 : p.state === "offline" ? 4 : 5;
 // Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
-const peerText = (p: Peer, glyph: string, fresh: boolean) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}`;
+const peerText = (p: Peer, glyph: string, fresh: boolean, permissionPeer?: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${p.budgetPaused ? "; budget pause" : ""}${p.id === permissionPeer ? "; permission request" : ""}`;
 /** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint.
  * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone. */
 export function paneRows(reading: Reading, now: number, root = ""): Row[] {
@@ -129,12 +129,13 @@ export function paneRows(reading: Reading, now: number, root = ""): Row[] {
     const peers = (view.peers ?? []).filter(p => groupOf(p, fresh, permission?.peer) === index);
     const lone = index === 0 && permission && !peers.some(p => p.id === permission.peer) ? [{ text: `${glyph} Permission request awaits you.`, tone: "warning" as const }] : [];
     if (!peers.length && !lone.length) return;
-    rows.push({ text: title, tone: "heading" }, ...lone, ...peers.map(p => ({ text: peerText(p, glyph, fresh), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
-    if (index === 0 && root.startsWith("/")) rows.push({ text: `In a terminal: ${consoleCommand(root)}`, tone: "warning" });
+    rows.push({ text: title, tone: "heading" }, ...lone, ...peers.map(p => ({ text: peerText(p, glyph, fresh, permission?.peer), ...(index === 0 ? { tone: "warning" as const } : index >= 4 ? { tone: "dim" as const } : {}) })));
   });
   if (view.tasks?.length) rows.push({ text: `Tasks: ${view.tasks.map(t => `${t.state} ${t.count}`).join(", ")}` });
   if (view.missing?.length) rows.push({ text: `Unavailable: ${[...new Set(view.missing)].join(", ")}`, tone: "dim" });
-  rows.push({ text: "Keys: r refresh, c console command, h help. /hub help says what this pane never does.", tone: "dim" });
+  // The console command is drawn here, never logged: $.ui.log also writes the debug log, and the root is a local path.
+  if (root.startsWith("/")) rows.push({ text: `Console, in a terminal: ${consoleCommand(root)}` });
+  rows.push({ text: "Keys: r refresh, h help. /hub help says what this pane never does.", tone: "dim" });
   return rows;
 }
 export const lines = (reading: Reading, now: number, root = ""): string[] => paneRows(reading, now, root).map(row => row.text);

@@ -21,19 +21,21 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(rows.find(row => row.text.startsWith("> held:"))?.tone).toBe("warning");
     expect(rows[0]).toEqual({ text: "agent-hub 0.52.0 · partial · read 0s ago", tone: "heading" });
     expect(text).toContain("Tasks: in_review 1, in_progress 2");
-    expect(text.at(-1)).toContain("r refresh, c console command, h help");
+    expect(text.at(-1)).toContain("Keys: r refresh, h help.");
   });
-  test("needs you is drawn only from a fresh reading and an unexpired permission; the console command follows it", () => {
+  test("needs you is drawn only from a fresh reading and an unexpired permission; the console command is a pane row", () => {
     const needs = { needs: { first: { kind: "approval", level: "act", until: 5000, peer: "idle1" } } };
     const reading = projectReading(raw({ idle1: peer("idle"), held: peer("idle", { needsReview: 1 }) }, needs), binding, 1000);
     const live = lines(reading, 1000, root);
-    expect(live.indexOf(`In a terminal: ${consoleCommand(root)}`)).toBeGreaterThan(live.indexOf("> idle1: idle; queue 0; attached true; held 0"));
+    expect(live).toContain("> idle1: idle; queue 0; attached true; held 0; permission request");
+    expect(live).toContain(`Console, in a terminal: ${consoleCommand(root)}`);
     const expired = lines(reading, 6000, root);
     expect(expired.some(line => line.startsWith("> idle1:"))).toBe(false); expect(expired.some(line => line.startsWith("- idle1:"))).toBe(true);
     expect(expired.some(line => line.startsWith("> held:"))).toBe(true);
     const stale = lines(reading, 1000 + 60001, root);
     expect(stale).not.toContain("Needs you"); expect(stale.some(line => line.startsWith("- held:"))).toBe(true);
-    expect(stale.some(line => line.startsWith("In a terminal: ahub --project"))).toBe(false);
+    expect(stale.some(line => line.endsWith("permission request"))).toBe(false);
+    expect(lines(reading, 1000).some(line => line.startsWith("Console,"))).toBe(false);
   });
   test("a permission without a named peer stands alone under needs you; with one, the peer moves there", () => {
     const until = 5000;
@@ -124,6 +126,15 @@ describe("R3 /hub doctor and /hub help", () => {
     const text = await h.controller.command("doctor", "composer", root);
     expect(h.calls).toHaveLength(1); expect(text).toContain("Hub: running.");
   });
+  test("a doctor right after a slow read reuses it: recency counts from when the reading arrived", async () => {
+    let clock = 10000;
+    const calls: number[] = [];
+    const controller = new CompanionController({ realRoot: async () => root, now: () => clock, publish: () => {}, toggle: () => {},
+      run: async () => { calls.push(clock); clock += 1200; return ok(raw({})); } });
+    await controller.refresh();
+    const text = await controller.command("doctor", "composer", root);
+    expect(calls).toHaveLength(1); expect(text).toContain("Hub: running.");
+  });
   test("help names every command, the keys and what the companion never does; it reads nothing", async () => {
     const h = harness([]);
     const text = await h.controller.command("help", "composer", root);
@@ -163,30 +174,32 @@ describe("R2 pane keys on the registered module", () => {
     return { invoke, buttons, logged, runs: () => runs, restore };
   }
   test("doctor reports the pane's placement as the host has it now, not the open's earlier answer", async () => {
-    let panes: unknown[] = [];
-    const m = await mounted({ panes: async () => panes, open: async () => ({ isPlaced: false, reason: "terminal narrower than 144 columns" }) });
+    let panes: unknown[] = [], opens = 0;
+    const m = await mounted({ panes: async () => panes, open: async () => { opens++; return { isPlaced: false, reason: "terminal narrower than 144 columns" }; } });
     try {
       const run = (args: string) => m.invoke("command.run", { args, origin: { kind: "composer" } }).then((r: { text: string }) => r.text);
       expect(await run("")).toContain("The pane is not shown yet: terminal narrower than 144 columns");
       panes = [{ id: "agent-hub", title: "agent-hub", isShown: false, isFocused: false, isPlaced: false }];
       expect(await run("doctor")).toContain("Pane: not shown: terminal narrower than 144 columns.");
+      // Doctor's fix says to run /hub again: a waiting pane is opened again, never closed.
+      expect(await run("")).toContain("The pane is not shown yet"); expect(opens).toBe(2);
       panes = [{ id: "agent-hub", title: "agent-hub", isShown: true, isFocused: false, isPlaced: true }];
       expect(await run("doctor")).toContain("Pane: no placement problem reported.");
     } finally { m.restore(); }
   });
-  for (const surface of ["terminal", "desktop"] as const) test(`${surface}: r refreshes once, c logs the console command, h logs help; after exit no key acts`, async () => {
+  for (const surface of ["terminal", "desktop"] as const) test(`${surface}: r refreshes once, h logs help, no key logs the project path; after exit no key acts`, async () => {
     const m = await mounted();
     try {
       await m.invoke("session.start", {}); const startRuns = m.runs();
       const keys = await m.buttons(surface);
-      expect(Object.keys(keys).sort()).toEqual(["c", "h", "r"]);
+      expect(Object.keys(keys).sort()).toEqual(["h", "r"]);
       await new Promise(resolve => setTimeout(resolve, 1001));
       await keys.r!.onPress(); expect(m.runs()).toBe(startRuns + 1);
-      await keys.c!.onPress(); expect(m.logged).toEqual([consoleCommand(root)]);
-      await keys.h!.onPress(); expect(m.logged.slice(1)).toEqual(HELP);
+      await keys.h!.onPress(); expect(m.logged).toEqual(HELP);
+      expect(m.logged.some(line => line.includes(root))).toBe(false);
       await m.invoke("session.end", { reason: "prompt_input_exit" });
       const count = m.logged.length, runs = m.runs();
-      await keys.r!.onPress(); await keys.c!.onPress(); await keys.h!.onPress();
+      await keys.r!.onPress(); await keys.h!.onPress();
       expect(m.logged).toHaveLength(count); expect(m.runs()).toBe(runs);
     } finally { m.restore(); }
   });

@@ -36,7 +36,9 @@ export class CompanionController {
     if (origin !== "composer" || !this.enabled) return answer;
     const note = argument === "" ? await this.ports.toggle() : undefined;
     // Doctor joins a read in flight instead of queueing another, so it costs at most one read.
-    if (argument === "doctor") await (this.flight ?? this.refresh());
+    // Doctor joins a read in flight, or reuses a reading under a second old (by when it arrived), or reads once.
+    const recent = this.last.fetchedAt !== undefined && this.ports.now() - this.last.fetchedAt < 1000;
+    if (argument === "doctor") await (this.flight ?? (recent ? undefined : this.refresh()));
     else if (argument === "" || argument === "refresh") await this.refresh();
     if (argument === "doctor") return doctorLines(this.last, await this.ports.hostFacts?.() ?? {}).join("\n");
     return note ? `${answer} The pane is not shown yet: ${note}` : answer;

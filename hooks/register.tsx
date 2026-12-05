@@ -3,7 +3,7 @@ import { attentionLines } from "./attention.ts";
 import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
-import { CompanionError, LIMITS, consoleCommand, paneRows, type Reading } from "./status.ts";
+import { CompanionError, LIMITS, paneRows, type Reading } from "./status.ts";
 
 const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
@@ -39,7 +39,9 @@ function createController($: EngineInterface, selected: { root: string; placemen
     },
     publish: async (reading: Reading) => { await $.state.set(READING, reading); },
     toggle: async () => {
-      if ((await $.ui.panes()).some(pane => pane.id === PANE)) { await $.ui.close({ id: PANE }); selected.placement = undefined; return; }
+      // A pane waiting undrawn (isPlaced false) is retried, not closed: the person's open is what seats it.
+      const pane = (await $.ui.panes()).find(row => row.id === PANE);
+      if (pane && pane.isPlaced !== false) { await $.ui.close({ id: PANE }); selected.placement = undefined; return; }
       const opened: { isPlaced?: boolean; reason?: string } | void = await $.ui.open({ id: PANE, title: "agent-hub (fixture only)" });
       // An older host resolves nothing; only an explicit refusal is reported.
       selected.placement = opened && opened.isPlaced === false ? note(opened.reason) ?? "the surface did not place it" : undefined;
@@ -141,7 +143,6 @@ export const register: Register = on => {
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [
       { key: "refresh", label: "Refresh", hotkey: "r", onPress: async () => { if (live()) await controller?.refresh(); } },
-      { key: "console", label: "Console command", hotkey: "c", onPress: () => { if (live()) $.ui.log(selected.root ? consoleCommand(selected.root) : "Hub project is unavailable. Run /hub refresh."); } },
       { key: "help", label: "Help", hotkey: "h", onPress: () => { if (live()) for (const line of HELP) $.ui.log(line); } },
     ];
     return h(Box, { flexDirection: "column" },

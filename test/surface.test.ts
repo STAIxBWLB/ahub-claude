@@ -96,6 +96,8 @@ export function forbidden(sources: Map<string, string>): string[] {
     const swallowed = tokens.flatMap(token => token.regex !== undefined
       && /(?<![\w$])(?:setTimeout|setInterval|setImmediate|queueMicrotask|fetch|WebSocket|XMLHttpRequest|EventSource|navigator|Worker|SharedWorker|BroadcastChannel|globalThis|window|Bun|Reflect|eval|Function|require|process|import)(?![\w$])|\$\s*[.[]|(?<![\w$.])on\s*\(/.test(token.regex)
       ? [report(token.line, "regex holding code")] : []);
+    // A backslash in code is an escaped identifier (set\u0054imeout), which the scan does not decode: refused.
+    const escapedNames = tokens.flatMap(token => token.text === "\\" ? [report(token.line, "escaped identifier")] : []);
     const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")]
       : token.text === "JSX!" ? [report(token.line, "unclosed JSX")] : []);
     // A dynamic import or require takes one plain string literal, so the specifier rule below always sees it.
@@ -159,7 +161,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? /^[A-Za-z][\w-]*$/.test(tokens[i - 3 + k]?.string ?? "") : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes, ...imports, ...unterminated, ...dynamic, ...swallowed];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers, ...named, ...escapes, ...imports, ...unterminated, ...dynamic, ...swallowed, ...escapedNames];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -234,7 +236,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not a string"],
     ['import { x } from "./../helper.ts";', "import outside hooks/"],
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
-    ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"]] as const) {
+    ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

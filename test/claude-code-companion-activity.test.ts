@@ -24,26 +24,31 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   const on = (name: string, matcher: any, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher } : {}), handler: handler ?? matcher });
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
   const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
-  let failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined, activitySets = 0;
+  let syncFault = false, failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined, activitySets = 0;
   const readGates = new Map<string, Promise<void>>();
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}${ref.id === undefined ? "" : `#${ref.id}`}`;
   // The member this copy wrote last: its current conversation's rows, or the emptied one it just retired.
   let lastActivity: string | undefined;
   const forbidden = () => { throw new Error("forbidden host operation"); };
+  async function setAsync(ref: any, value: unknown, o?: { ifVersion?: number }) {
+    if (ref.key === "activity") activitySets++;
+    if (ref.key === "activity" && setGate) { const gate = setGate; setGate = undefined; await gate; }
+    if (failState && ref.key === "activity") throw new Error("state fault");
+    const k = keyOf(ref), v = state.get(k)?.version ?? 0;
+    if (o?.ifVersion !== undefined && o.ifVersion !== v) return { isSet: false, version: v };
+    if (ref.key === "activity") lastActivity = k;
+    state.set(k, { value: structuredClone(value), version: v + 1 }); return { isSet: true, version: v + 1 };
+  }
   const host = {
     session: { root: async () => root, version: async () => ({ version: "2.1.337" }) }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
     command: { register: async () => {} },
     process: { run: async (argv: string[]) => { runs.push(argv); return { stdout: JSON.stringify({ cwd: root, projectId: "p", version: "0.52.0", peers: {}, tasks: {} }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false }; } },
     state: {
       get: async (ref: any) => { if (ref.key === "activity") await activityGate; await readGates.get(ref.key); if (failState && ref.key === "activity") throw new Error("state fault"); const f = state.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 }; },
-      set: async (ref: any, value: unknown, o?: { ifVersion?: number }) => {
-        if (ref.key === "activity") activitySets++;
-        if (ref.key === "activity" && setGate) { const gate = setGate; setGate = undefined; await gate; }
-        if (failState && ref.key === "activity") throw new Error("state fault");
-        const k = keyOf(ref), v = state.get(k)?.version ?? 0;
-        if (o?.ifVersion !== undefined && o.ifVersion !== v) return { isSet: false, version: v };
-        if (ref.key === "activity") lastActivity = k;
-        state.set(k, { value: structuredClone(value), version: v + 1 }); return { isSet: true, version: v + 1 };
+      // Not async itself, so a fault can be thrown at once, before any promise.
+      set: (ref: any, value: unknown, o?: { ifVersion?: number }) => {
+        if (syncFault && ref.key === "activity") { syncFault = false; throw new Error("sync fault"); }
+        return setAsync(ref, value, o);
       },
     },
     ui: { resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), panes: async () => [], open: async () => {}, close: async () => {}, log: forbidden,
@@ -69,7 +74,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
   };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets, holdRead: (key: string, gate: Promise<void> | undefined) => { if (gate) readGates.set(key, gate); else readGates.delete(key); } };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets, throwNextSetSync: () => { syncFault = true; }, holdRead: (key: string, gate: Promise<void> | undefined) => { if (gate) readGates.set(key, gate); else readGates.delete(key); } };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -354,4 +359,33 @@ test("/clear moves the pane to a fresh member before any signal cleanup is await
   host.holdRead("ui.status", undefined);
   expect((await host.pane()).join("\n")).not.toContain("hub_send");
   release(); await clearing;
+});
+
+test("a stored row another plugin rewrote is held to the closed allowlists before the pane draws it", async () => {
+  const { activityOf, activityLines } = await import(activityModule);
+  const stored = { errors: 0, rows: [
+    { id: "a", tool: "hub_review", state: "returned", startedAt: 1, endedAt: 2, task: 3, verdict: "FREE TEXT PROSE" },
+    { id: "b", tool: "hub_send", state: "returned", startedAt: 1, endedAt: 2, to: ["codex", "has space"] },
+    { id: "c", tool: "hub_send", state: "returned", startedAt: 1, endedAt: 2, task: "x", folded: "many" },
+    { id: "bad id with space", tool: "hub_send", state: "returned", startedAt: 1 },
+  ] };
+  const text = activityLines(activityOf(stored), 10).rows.join("\n");
+  expect(text).not.toContain("FREE TEXT"); expect(text).not.toContain("has space"); expect(text).not.toContain("many");
+  expect(activityOf(stored).rows.map((row: any) => row.id)).toEqual(["a", "b", "c"]);
+});
+
+test("a row write that throws at once still lets later changes write", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.throwNextSetSync();
+  await host.call("hub_send", 1500, () => ({ result: "ok", text: "ok", ref: "r" }));
+  await host.call("hub_review", 1501, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_send", "hub_review"]);
+});
+
+test("a returned answer with deny: undefined stays returned", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 1600, () => ({ result: "ok", text: "ok", ref: "r", deny: undefined }));
+  expect(host.activity()).toMatchObject({ errors: 0, rows: [{ state: "returned" }] });
 });

@@ -29,16 +29,19 @@ function changeActivity($: EngineInterface, log: ActivityLog, change: (activity:
  * that never settles holds no queue: later changes just keep the list in memory. */
 function flushActivity($: EngineInterface, log: ActivityLog): Promise<void> {
   if (log.writing) { log.dirty = true; return log.writing; }
-  const run = (async () => {
-    // The flag is cleared in the same step as the last dirty check, so no change can mark it in between and be lost.
+  // The marker is in place before the host is called, so even a write that throws at once clears it again; it is
+  // cleared in the same step as the last dirty check, so no change can mark it in between and be lost.
+  let settle!: () => void;
+  const run = new Promise<void>(resolve => { settle = resolve; });
+  log.writing = run;
+  void (async () => {
     try {
       do {
         log.dirty = false;
         try { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); } catch { /* The next change writes the whole list again. */ }
       } while (log.dirty);
-    } finally { log.writing = undefined; }
+    } finally { log.writing = undefined; settle(); }
   })();
-  log.writing = run;
   return run;
 }
 
@@ -335,7 +338,7 @@ export const register: Register = (on, options) => {
       throw error;
     }
     if (row) try {
-      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
+      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || ("deny" in result && typeof result.deny === "string"));
       changeActivity($, log, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
     } catch {
       // An outcome that cannot be read closes as returned, never left running; the result itself passes unchanged.

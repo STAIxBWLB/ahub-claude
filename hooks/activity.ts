@@ -1,5 +1,5 @@
 /** Pure activity rows for this session's own hub tool calls (#9). Names and closed metadata only; no host calls, no timer. */
-import { hubToolText, type HubToolMeta, type HubToolState } from "./compact.tsx";
+import { compactId, hubToolText, type HubToolMeta, type HubToolState } from "./compact.tsx";
 
 export const MAX_ROWS = 12;
 /** Running rows take at most half the list. */
@@ -21,14 +21,16 @@ export const EMPTY: Activity = { rows: [], errors: 0 };
 const sameMeta = (a: HubToolMeta, b: HubToolMeta) =>
   a.tool === b.tool && a.task === b.task && a.verdict === b.verdict && (a.to ?? []).join("\u0000") === (b.to ?? []).join("\u0000");
 
-/** Copy only the closed fields, so nothing else can ever reach the state. */
+const count = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+/** Copy only the closed fields, each held to the allowlist hubToolMeta applies, so nothing else can reach the state or
+ * the pane, even from a stored value another plugin's state.set hook rewrote. */
 function clean(row: ActivityRow): ActivityRow {
   const out: ActivityRow = { id: row.id, tool: row.tool, state: row.state, startedAt: row.startedAt };
-  if (row.task !== undefined) out.task = row.task;
-  if (row.verdict !== undefined) out.verdict = row.verdict;
-  if (row.to !== undefined) out.to = [...row.to];
-  if (row.endedAt !== undefined) out.endedAt = row.endedAt;
-  if (row.folded) out.folded = row.folded;
+  if (count(row.task) && (row.tool === "hub_review" || row.tool === "hub_task_done")) out.task = row.task;
+  if (row.tool === "hub_review" && (row.verdict === "approved" || row.verdict === "changes_requested")) out.verdict = row.verdict;
+  if (row.tool === "hub_send" && Array.isArray(row.to) && row.to.length > 0 && row.to.length <= 8 && row.to.every(compactId)) out.to = [...row.to];
+  if (Number.isFinite(row.endedAt)) out.endedAt = row.endedAt;
+  if (count(row.folded)) out.folded = row.folded;
   return out;
 }
 
@@ -80,7 +82,7 @@ export function activityOf(value: unknown): Activity {
   if (!value || typeof value !== "object") return EMPTY;
   const v = value as { rows?: unknown; errors?: unknown };
   const states = ["running", "returned", "error", "interrupted"];
-  const rows = Array.isArray(v.rows) ? v.rows.filter((row): row is ActivityRow => !!row && typeof row === "object" && /^hub_[a-z_]+$/.test(String((row as ActivityRow).tool)) && typeof (row as ActivityRow).id === "string" && states.includes((row as ActivityRow).state) && typeof (row as ActivityRow).startedAt === "number").map(clean) : [];
+  const rows = Array.isArray(v.rows) ? v.rows.filter((row): row is ActivityRow => !!row && typeof row === "object" && /^hub_[a-z_]+$/.test(String((row as ActivityRow).tool)) && compactId((row as ActivityRow).id) && states.includes((row as ActivityRow).state) && typeof (row as ActivityRow).startedAt === "number").map(clean) : [];
   return { rows, errors: Number.isSafeInteger(v.errors) && Number(v.errors) > 0 ? Number(v.errors) : 0 };
 }
 

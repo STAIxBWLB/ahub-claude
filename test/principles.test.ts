@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { lex } from "./lex.ts";
 
 // #10: every "Checked by" entry in PRINCIPLES.md names a test that exists, so removing or renaming one fails here.
 const ROOT = join(import.meta.dir, "..");
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// A commented-out test must not count: drop block and line comments before looking for declarations.
-const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
+// A test is declared by the tokens `test` or `measure`, `(`, then its title as a string literal (test/lex.ts): a title
+// inside a comment, or a `test(...)` written inside a string, is not a declaration.
+const declares = (source: string, title: string) => lex(source).some((token, i, tokens) =>
+  (token.text === "test" || token.text === "measure") && tokens[i + 1]?.text === "(" && tokens[i + 2]?.string === title && tokens[i - 1]?.text !== ".");
 export function checks(markdown: string): { section: string; file: string; title: string }[] {
   const out: { section: string; file: string; title: string }[] = [];
   let section = "", inChecks = false;
@@ -23,7 +25,7 @@ export function checks(markdown: string): { section: string; file: string; title
 }
 export const missing = (entries: ReturnType<typeof checks>, read: (file: string) => string | undefined) => entries.filter(({ file, title }) => {
   const source = read(file);
-  return source === undefined || !new RegExp(`\\b(?:test|measure)\\(\\s*(["\`])${escape(title)}\\1`).test(code(source));
+  return source === undefined || !declares(source, title);
 }).map(({ file, title }) => `${file}: ${title}`);
 const read = (file: string) => existsSync(join(ROOT, file)) ? readFileSync(join(ROOT, file), "utf8") : undefined;
 const markdown = readFileSync(join(ROOT, "PRINCIPLES.md"), "utf8");
@@ -47,4 +49,6 @@ test("a renamed or removed test is caught", () => {
   expect(missing([first], commented)).toEqual([`${first.file}: ${first.title}`]);
   const trailing = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `const gone = 1; // ${line}` : line).join("\n");
   expect(missing([first], trailing)).toEqual([`${first.file}: ${first.title}`]);
+  const inString = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `const example = 'test(${JSON.stringify(first.title)}, () => {})';` : line).join("\n");
+  expect(missing([first], inString)).toEqual([`${first.file}: ${first.title}`]);
 });

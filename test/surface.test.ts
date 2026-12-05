@@ -13,7 +13,7 @@ export function hookSources(dir = join(ROOT, "hooks")): Map<string, string> {
 export function derivedSurface(sources: Map<string, string>): string[] {
   const out = new Set<string>(["env: none", "store: none", "timer: none"]);
   for (const source of sources.values()) {
-    for (const m of source.matchAll(/\bon\("([\w.]+)"(?:,\s*(\{[^}]*\}))?/g)) out.add(`hook: ${m[1]}${m[2] ? m[2].replace(/\s+/g, " ") : ""}`);
+    for (const m of source.matchAll(/\bon\(\s*(["'`])([\w.]+)\1(?:\s*,\s*(\{[^}]*\}))?/g)) out.add(`hook: ${m[2]}${m[3] ? m[3].replace(/\s+/g, " ").replace(/'/g, '"') : ""}`);
     for (const m of source.matchAll(/\$\.(\w+)\.(\w+)/g)) out.add(`call: $.${m[1]}.${m[2]}`);
     for (const m of source.matchAll(/\{\s*plugin:\s*"agent-hub-companion",\s*key:\s*"(\w+)"\s*\}/g)) out.add(`state: ${m[1]}`);
     for (const m of source.matchAll(/executable:\s*([^,]+),\s*argv:\s*\[([^\]]*)\]/g)) {
@@ -25,8 +25,9 @@ export function derivedSurface(sources: Map<string, string>): string[] {
 }
 export function forbidden(sources: Map<string, string>): string[] {
   const rules: [RegExp, string][] = [[/\bsetInterval\s*\(/, "setInterval"], [/\bsetTimeout\s*\(/, "setTimeout"], [/\$\.store\b/, "$.store"], [/\$\.env\b/, "$.env"],
-    [/\bfetch\s*\(/, "fetch("], [/\$\s*\[/, "computed $[...]"], [/\}\s*=\s*\$\s*[;,)\n]/, "destructured $"], [/\$\.clock\b/, "$.clock"]];
-  return [...sources].flatMap(([name, source]) => rules.filter(([rule]) => rule.test(source)).map(([, what]) => `${name}: ${what}`));
+    [/\bfetch\s*\(/, "fetch("], [/\$\s*\[/, "computed $[...]"], [/\$\.\w+\s*\[/, "computed $.<namespace>[...]"], [/\}\s*=\s*\$(?:\.\w+)?\s*[;,)\n]/, "destructured $"], [/\$\.clock\b/, "$.clock"]];
+  return [...sources].flatMap(([name, source]) => source.split("\n").flatMap((line, index) =>
+    rules.filter(([rule]) => rule.test(`${line}\n`)).map(([, what]) => `${name}:${index + 1}: ${what}: ${line.trim()}`)));
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
 
@@ -46,12 +47,14 @@ test("no timer, store, env, network or dynamic $ access anywhere under hooks/", 
 test("the scan catches an added hook, call, state key, timer, store and env read", () => {
   const base = hookSources(), listed = ledger();
   for (const [extra, expected] of [
-    ['on("prompt.compose", h);', "hook: prompt.compose"], ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
+    ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
   ] as const) {
     const sources = new Map(base).set("status.ts", `${base.get("status.ts")}\n${extra}`);
     expect(derivedSurface(sources).filter(line => !listed.includes(line))).toContain(expected);
   }
-  for (const [extra, expected] of [["setTimeout(f, 1);", "setTimeout"], ["$.store.get(x);", "$.store"], ["$.env.get(x);", "$.env"], ["fetch(u);", "fetch("], ['$["ui"];', "computed $[...]"]] as const) {
-    expect(forbidden(new Map(base).set("status.ts", `${base.get("status.ts")}\n${extra}`))).toContain(`status.ts: ${expected}`);
+  for (const [extra, expected] of [["setTimeout(f, 1);", "setTimeout"], ["$.store.get(x);", "$.store"], ["$.env.get(x);", "$.env"], ["fetch(u);", "fetch("], ['$["ui"];', "computed $[...]"],
+    ['$.ui["toast"]("x");', "computed $.<namespace>[...]"], ["const { toast } = $.ui;", "destructured $"]] as const) {
+    const source = `${base.get("status.ts")}\n${extra}`, line = source.split("\n").length;
+    expect(forbidden(new Map(base).set("status.ts", source))).toContain(`status.ts:${line}: ${expected}: ${extra}`);
   }
 });

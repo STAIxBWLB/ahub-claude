@@ -2,9 +2,9 @@
 
 What the companion promises, what each promise does not say, and the tests that hold it. `test/principles.test.ts` fails when a named test no longer exists. The host hooks and calls the module uses are listed in [surface.txt](surface.txt).
 
-# It reads and changes nothing in the hub or the turn
+# It changes nothing in the hub or the turn
 
-- **Means:** it never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never rewrites a tool result, a channel delivery or the system prompt.
+- **Means:** it reads hub status and nothing else; it never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never rewrites a tool result, a channel delivery or the system prompt.
 - **Does not say:** that the commands it prints are safe to run; they are the person's, in a terminal.
 - **Checked by:**
   - `test/claude-code-companion-model-input.test.ts`: actual registered hooks preserve model results, channel bodies and composed system prompt ON/OFF while UI changes
@@ -40,8 +40,8 @@ What the companion promises, what each promise does not say, and the tests that 
 
 # Nothing outlives the session
 
-- **Means:** the last projection and the expanded tool-row ids live in per-session state only, cleared on `/clear` and exit; nothing goes to `$.store`, settings or a log.
-- **Does not say:** that the host forgets a pane's placement.
+- **Means:** the last projection and the expanded tool-row ids live in per-session `$.state` only. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. Nothing goes to `$.store` or settings.
+- **Does not say:** that the host forgets a pane's placement, or that nothing reaches the transcript: the console and help keys write their text with `$.ui.log` when the person presses them (shown to the person, not sent to the model).
 - **Checked by:**
   - `test/claude-code-companion-model-input.test.ts`: clear and real exit clear preseeded compact IDs without a press or prior render
   - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
@@ -61,8 +61,13 @@ What the companion promises, what each promise does not say, and the tests that 
 - **Does not say:** the host's share or the ahub process's time; those are not measured here, and no figure is a native receipt.
 - **Checked by:**
   - `test/cost.test.ts`: the bounded payload is at the byte and row limits
+  - `test/cost.test.ts`: cost: parse and project a 262144-byte, 256-peer status stays within 20 ms
+  - `test/cost.test.ts`: cost: pane rows for 256 peers stay within 5 ms
+  - `test/cost.test.ts`: cost: attention lines for 256 peers stay within 5 ms
+  - `test/cost.test.ts`: cost: one non-hub tool call through a freshly registered hook stays within 1 ms
+  - `test/cost.test.ts`: cost: one non-hub tool call after 300 earlier calls stays within 1 ms
 - **Figures** (2026-12-05, Apple M5 Max, Bun 1.4.4, worst of three runs after a warm-up; budgets in brackets):
-  - parse and project a 262144-byte, 256-peer status: 0.13 ms (20 ms)
+  - parse and project a 262144-byte, 256-peer status: 0.14 ms (20 ms)
   - pane rows for 256 peers: 0.05 ms (5 ms)
   - attention lines for 256 peers: 0.01 ms (5 ms)
-  - one non-hub tool call through the registered hook: under 0.001 ms (1 ms), the same after 300 calls
+  - one non-hub tool call through a freshly registered hook: under 0.001 ms (1 ms); after 300 earlier calls on its own instance: the same (1 ms)

@@ -13,8 +13,9 @@ function boundedStatus(): string {
   const size = new TextEncoder().encode(JSON.stringify(base)).length;
   return JSON.stringify({ ...base, padding: "x".repeat(LIMITS.maxOutputBytes - size - 20) });
 }
-function measure(name: string, budgetMs: number, iterations: number, body: () => unknown | Promise<unknown>) {
-  test(`cost: ${name} stays within ${budgetMs} ms`, async () => {
+function measure(title: string, budgetMs: number, iterations: number, body: () => unknown | Promise<unknown>, setup?: () => Promise<void>) {
+  test(title, async () => {
+    await setup?.();
     for (let i = 0; i < iterations; i++) await body(); // warm-up
     const runs: number[] = [];
     for (let run = 0; run < 3; run++) {
@@ -23,8 +24,8 @@ function measure(name: string, budgetMs: number, iterations: number, body: () =>
       runs.push((performance.now() - start) / iterations);
     }
     const figure = Math.max(...runs);
-    console.log(`COST ${name} ${figure.toFixed(4)} ms (budget ${budgetMs} ms)`);
-    expect(figure).toBeLessThan(budgetMs);
+    console.log(`COST ${title}: ${figure.toFixed(4)} ms`);
+    expect(figure, `${title}: measured ${figure.toFixed(4)} ms. A change of kind, not noise: find the regression, or re-measure with bun test test/cost.test.ts and update the figures and budget in PRINCIPLES.md`).toBeLessThan(budgetMs);
   });
 }
 
@@ -35,19 +36,19 @@ test("the bounded payload is at the byte and row limits", () => {
   expect(new TextEncoder().encode(raw).length).toBeGreaterThan(LIMITS.maxOutputBytes - 64);
   expect(reading.peers).toHaveLength(LIMITS.maxRows);
 });
-measure("parse and project a 262144-byte, 256-peer status", 20, 20, () => projectReading(parse(raw), binding, Date.now()));
-measure("pane rows for 256 peers", 5, 50, () => paneRows(reading, Date.now(), root));
-measure("attention lines for 256 peers", 5, 50, () => attentionLines(reading, root, Date.now()));
+measure("cost: parse and project a 262144-byte, 256-peer status stays within 20 ms", 20, 20, () => projectReading(parse(raw), binding, Date.now()));
+measure("cost: pane rows for 256 peers stay within 5 ms", 5, 50, () => paneRows(reading, Date.now(), root));
+measure("cost: attention lines for 256 peers stay within 5 ms", 5, 50, () => attentionLines(reading, root, Date.now()));
 
+// Each tool-call case registers its own module instance, so the 300-call history belongs to the second case only.
 async function toolHook() {
-  const { register } = await import("../hooks/register.tsx");
+  const { register } = await import(`../hooks/register.tsx?instance=${Math.random()}`);
   type Handler = (host: unknown, event: any, next: (event: any) => Promise<any>) => Promise<any>;
   let tool: Handler | undefined;
   register((name: string, matcher: unknown, handler?: Handler) => { if (name === "tool.call") tool = (handler ?? matcher) as Handler; }, {});
   const result = { result: "unchanged" };
   return () => tool!({}, { tool: "Read", tool_use_id: "toolu_cost" }, async () => result);
 }
-const call = await toolHook();
-measure("one non-hub tool call through the registered hook", 1, 200, call);
-for (let i = 0; i < 300; i++) await call();
-measure("one non-hub tool call after 300 calls", 1, 200, call);
+let fresh: () => Promise<unknown> = async () => {}, used: () => Promise<unknown> = async () => {};
+measure("cost: one non-hub tool call through a freshly registered hook stays within 1 ms", 1, 200, () => fresh(), async () => { fresh = await toolHook(); });
+measure("cost: one non-hub tool call after 300 earlier calls stays within 1 ms", 1, 200, () => used(), async () => { used = await toolHook(); for (let i = 0; i < 300; i++) await used(); });

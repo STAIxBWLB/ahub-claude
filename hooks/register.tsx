@@ -68,6 +68,14 @@ async function reconcileSignals($: EngineInterface, settings: SignalSettings, si
   const live = () => signals.active() && signals.epoch() === epoch;
   const current = () => live() && signals.generation === generation;
   const sent = await sentSignals($, signals);
+  if (settings.notify === "off") {
+    // A send the activation before a settings reload finished afterwards is recorded only in $.state: take it back too.
+    try {
+      const { value } = await $.state.get(SIGNALS), seen: string[] = signals.saved ? JSON.parse(signals.saved).notified : [];
+      // Only keys another activation wrote since this one last read or wrote $.state.
+      for (const key of value?.notified ?? []) if (!seen.includes(key) && !sent.notified.includes(key)) sent.notified.push(key);
+    } catch { /* Memory stays the authority. */ }
+  }
   if (!current()) return;
   const now = Date.now(), fresh = freshReading(reading, now);
   const text = settings.statusLine === "summary" ? statusSummary(reading, now) : undefined;

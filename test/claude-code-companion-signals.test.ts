@@ -380,3 +380,20 @@ test("a cancellation that never settles does not hold the session end", async ()
   expect(await host.invoke("session.end", { reason: "exit" })).toBeUndefined();
   expect(host.cleared).toEqual(["held:codex"]);
 });
+
+test("a send that settles after a reload turned notify off is taken back by the new activation", async () => {
+  const originalNow = Date.now;
+  let now = 100000, finish!: (sent: boolean) => void;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => new Promise<boolean>(resolve => { finish = resolve; }));
+    await host.invoke("session.start"); await host.settle();
+    host.reload({});
+    await host.invoke("session.start"); await host.settle();
+    finish(true); await host.settle();
+    expect(host.cleared).toEqual([]);
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.cleared).toEqual(["held:codex"]);
+  } finally { Date.now = originalNow; }
+});

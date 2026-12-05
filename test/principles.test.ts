@@ -6,7 +6,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 // A commented-out test must not count: drop block and line comments before looking for declarations.
-const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+const code = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|\s)\/\/.*$/gm, "$1");
 export function checks(markdown: string): { section: string; file: string; title: string }[] {
   const out: { section: string; file: string; title: string }[] = [];
   let section = "", inChecks = false;
@@ -45,4 +45,6 @@ test("a renamed or removed test is caught", () => {
   expect(missing(nested, read)).toHaveLength(2);
   const commented = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `// ${line}` : line).join("\n");
   expect(missing([first], commented)).toEqual([`${first.file}: ${first.title}`]);
+  const trailing = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `const gone = 1; // ${line}` : line).join("\n");
+  expect(missing([first], trailing)).toEqual([`${first.file}: ${first.title}`]);
 });

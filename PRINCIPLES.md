@@ -49,8 +49,8 @@ What the companion promises, what each promise does not say, and the tests that 
 
 # A display fault never reaches a tool result or a turn
 
-- **Means:** the tool and turn hooks return exactly what the engine returned; a failed read or draw is caught and shows a state, never an error in the turn.
-- **Does not say:** that every draw succeeds on every surface; no surface is natively qualified.
+- **Means:** the tool and turn hooks return exactly what the engine returned; a failed read is caught and shows a state, never an error in the turn.
+- **Does not say:** that every draw succeeds on every surface; no surface is natively qualified. A render hook that throws is not caught here: the host skips that hook alone, and it touches no tool result or turn.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
   - `test/claude-code-companion-status.test.ts`: malformed/schema/bytes/timeout/nonzero failures have fixed projection only

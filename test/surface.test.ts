@@ -29,7 +29,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     // A second registration of the same event and matcher is counted, like a second launch.
     for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
-      const hook = `hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
+      const hook = `hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2].replace(/ , \}$/, " }")) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
       launches.set(hook, seen);
       add(seen === 1 ? hook : `${hook} (${seen})`, m.index);
     }
@@ -64,14 +64,17 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
       add(seen === 1 ? port : `${port} (${seen})`, m.index);
     }
     for (const m of text.matchAll(/(?<![^ ])executable : /g)) {
-      const word = (token: string) => /^"[^ ]*"$/.test(token) ? JSON.parse(token) as string : `<${pretty(token)}>`;
+      // A plain literal prints bare, any other literal quoted, and an expression as <expression>, so they never look alike.
+      const word = (token: string) => /^"[\w./:=@+-]*"$/.test(token) ? JSON.parse(token) as string : /^"[^ ]*"$/.test(token) ? token : `<${pretty(token)}>`;
       // The executable, then each argv element split at its own depth, so a nested array or call stays one word.
       const executable = argument(after(m.index + m[0].length)), words = [executable.join(" ")];
       let k = after(m.index + m[0].length) + executable.length;
       // Only an object literal { executable: X, argv: [...] } is a process; a type naming the same fields is not.
       if (!(tokens[k]?.text === "," && tokens[k + 1]?.text === "argv" && tokens[k + 2]?.text === ":" && tokens[k + 3]?.text === "[")) continue;
       for (k += 4; tokens[k] && tokens[k]!.text !== "]"; k++) { const element = argument(k); words.push(element.join(" ")); k += element.length; if (tokens[k]?.text !== ",") break; }
-      const process = `process: ${words.map(word).join(" ")}`, seen = (launches.get(process) ?? 0) + 1;
+      // The working directory is part of the entry: the project a read binds to is its cwd as well as its --project.
+      const cwd = tokens[k + 1]?.text === "," && tokens[k + 2]?.text === "cwd" && tokens[k + 3]?.text === ":" ? word(argument(k + 4).join(" ")) : "unset";
+      const process = `process: ${words.map(word).join(" ")} (cwd ${cwd})`, seen = (launches.get(process) ?? 0) + 1;
       launches.set(process, seen);
       add(seen === 1 ? process : `${process} (${seen})`, m.index);
     }
@@ -83,6 +86,7 @@ export const derivedSurface = (sources: Map<string, string>): string[] => [...su
 export function forbidden(sources: Map<string, string>): string[] {
   // Timer and network names are refused wherever they appear as code, called or merely referenced.
   const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval(?![^ ])`, "setInterval"], [String.raw`(?<![^ ])setTimeout(?![^ ])`, "setTimeout"],
+    [String.raw`(?<![^ ])import \. meta(?![^ ])`, "import.meta"],
     [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask|requestAnimationFrame|requestIdleCallback|AbortSignal|Atomics)(?![^ ])`, "timer"],
     // The global object and dynamic code are refused outright, so no timer or network name is reached through them.
     [String.raw`(?<![^ ])(?:globalThis|window|self|Bun|Reflect|eval|Function|require)(?![^ ])`, "global or dynamic access"],
@@ -177,7 +181,7 @@ export function forbidden(sources: Map<string, string>): string[] {
       if (open >= 0 && open < close) return [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")];
       // The matcher is the whole argument: its brace is followed by the inline handler, never by more expression.
       if (!/^\} , async \( \$ [,)]/.test(rest.slice(close))) return [report(tokenAt(tokens, starts, m.index).line, "hook registration not canonical")];
-      const entries = rest.slice(0, close).trim().split(" , ").filter(Boolean);
+      const entries = rest.slice(0, close).trim().replace(/ ,$/, "").split(" , ").filter(Boolean);
       const literal = entries.every(entry => /^[\w$]+ : "[^ ]*"$/.test(entry));
       return literal ? [] : [report(tokenAt(tokens, starts, m.index).line, "hook matcher value not a string")];
     });
@@ -215,7 +219,10 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
     ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"], { }'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (2)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (cwd <root>) (2)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", "<root>", "status", "--json"], cwd: root, ...LIMITS });', 'process: ahub --project "<root>" status --json (cwd <root>)'],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: "/", ...LIMITS });', "process: ahub --project <root> status --json (cwd /)"],
+    ['on("ui.render", { component: "AbovePrompt", }, async ($, e, next) => next(e));', 'hook: ui.render{ component: "AbovePrompt" } (2)'],
     ["await this.ports.run(call);", "read: ports.run (2)"], ["await $.process.run([call.executable, ...[\"a\", \"b\"]], {});", 'launch: [call.executable, ...["a", "b"]], { }'], ["await $.process.run ([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs });", "launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs } (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
@@ -265,7 +272,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
     ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"],
     ["const signal = AbortSignal.timeout(1000);", "timer"], ['await this["ports"].run(call);', "forbidden name as a string"],
-    ["const of = 4; const r = of / ($?.store.get(x), 2);", "regex holding code"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
+    ["const of = 4; const r = of / ($?.store.get(x), 2);", "regex holding code"], ["const p = import.meta.env.PATH;", "import.meta"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
     ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"],
     ['on("tool.call", async (host, e, next) => next(e));', "hook registration not canonical"],
     ['on("ui.render", { component: "X" }, async (host, e) => null);', "hook registration not canonical"]] as const) {

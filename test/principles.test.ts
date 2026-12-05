@@ -13,7 +13,7 @@ const declares = (source: string, title: string) => lex(source).some((token, i, 
 export function checks(markdown: string): { section: string; file: string; title: string }[] {
   const out: { section: string; file: string; title: string }[] = [];
   let section = "", inChecks = false;
-  for (const line of markdown.split("\n")) {
+  for (const line of markdown.split(/\r\n?|\n/)) {
     if (line.startsWith("# ")) { section = line.slice(2); inChecks = false; continue; }
     if (/^- \*\*Checked by:\*\*/.test(line)) { inChecks = true; continue; }
     if (/^- /.test(line)) { inChecks = false; continue; }
@@ -44,6 +44,8 @@ test("a renamed or removed test is caught", () => {
   const entries = checks(markdown), first = entries[0]!;
   expect(missing([first], file => read(file)?.replace(first.title, `${first.title} (renamed)`))).toEqual([`${first.file}: ${first.title}`]);
   expect(missing([{ ...first, file: "test/absent.test.ts" }], read)).toHaveLength(1);
+  // A CRLF checkout reads the same entries.
+  expect(checks(markdown.replace(/\n/g, "\r\n"))).toEqual(entries);
   const nested = checks("# P\n- **Checked by:**\n  - `test/sub/absent.test.ts`: gone\n  - test/no-backticks.ts: gone");
   expect(missing(nested, read)).toHaveLength(2);
   expect(missing(checks("# P\n- **Checked by:**\n  * `test/absent.test.ts`: gone\n  + `test/absent.test.ts`: gone too\n  1. `test/absent.test.ts`: gone three"), read)).toHaveLength(3);

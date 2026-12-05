@@ -125,12 +125,13 @@ const groupOf = (p: Peer, fresh: boolean, permissionPeer?: string): number => fr
 // Context is a fact of the moment: drawn only while the reading is fresh, never from a stale or unknown one (#8 AC2).
 const peerText = (p: Peer, glyph: string, fresh: boolean, permissionPeer?: string) => `${glyph} ${p.id}: ${p.state}; queue ${p.queued ?? "unknown"}${!fresh || p.contextUsed === undefined ? "" : `; ${contextText(p.contextUsed, p.contextMark)}`}; attached ${p.attached ?? "unknown"}; held ${p.needsReview ?? "unknown"}${fresh && p.budgetPaused ? "; budget pause" : ""}${p.id === permissionPeer ? "; permission request" : ""}`;
 /** The pane: header, state sentence and fix, peers grouped by what they need (needs you first), task counts, gaps, help hint.
- * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone. */
-export function paneRows(reading: Reading, now: number, root = ""): Row[] {
+ * Needs you is drawn only from a fresh reading and an unexpired permission, as the attention band is; otherwise peers group by state alone.
+ * activity: this session's hub calls (#9), already reduced to closed text; absent when activityRows is off. */
+export function paneRows(reading: Reading, now: number, root = "", activity?: { title?: string; errorsNote?: string; rows: string[] }): Row[] {
   const view = aged(reading, now);
   const fresh = ["running", "partial"].includes(view.state);
   const age = view.fetchedAt !== undefined && Number.isFinite(now) && now >= view.fetchedAt ? ` · read ${Math.round((now - view.fetchedAt) / 1000)}s ago` : "";
-  const rows: Row[] = [{ text: `agent-hub ${view.version ?? "version unknown"} · ${view.state}${age}`, tone: "heading" }, { text: SENTENCES[view.state] }];
+  const rows: Row[] = [{ text: `agent-hub ${view.version ?? "version unknown"} · ${view.state}${age}${activity?.errorsNote ? ` · ${activity.errorsNote}` : ""}`, tone: "heading" }, { text: SENTENCES[view.state] }];
   const fix = FIXES[view.state];
   if (fix) rows.push({ text: fix, tone: "warning" });
   if (view.state === "offline" || view.state === "missing_cli") rows.push(...ONBOARDING.map(text => ({ text, tone: "dim" as const })));
@@ -145,6 +146,7 @@ export function paneRows(reading: Reading, now: number, root = ""): Row[] {
   if (view.missing?.length) rows.push({ text: `Unavailable: ${[...new Set(view.missing)].join(", ")}`, tone: "dim" });
   // The console command is drawn here, never logged: $.ui.log also writes the debug log, and the root is a local path.
   if (root.startsWith("/")) rows.push({ text: `Console, in a terminal: ${consoleCommand(root)}` });
+  if (activity?.title && activity.rows.length) rows.push({ text: activity.title, tone: "heading" }, ...activity.rows.map(text => ({ text, ...(/: error/.test(text) ? { tone: "warning" as const } : {}) })));
   rows.push({ text: "Keys: r refresh, h help. /hub help says what this pane never does.", tone: "dim" });
   return rows;
 }

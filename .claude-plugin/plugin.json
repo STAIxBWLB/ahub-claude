@@ -30,6 +30,16 @@
       "title": "Absolute path to the hub executable",
       "description": "Leave empty to resolve the executable from PATH.",
       "default": ""
+    },
+    "activityRows": {
+      "type": "string",
+      "title": "Hub call rows",
+      "description": "on: the pane lists this session's own hub tool calls by name, task id, requested verdict and recipients only (never content). off: no rows are kept.",
+      "default": "off",
+      "options": [
+        "off",
+        "on"
+      ]
     }
   }
 }

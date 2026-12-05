@@ -9,6 +9,11 @@ export type AgentHubCompanionReading = {
   tasks?: { state: string; count: number }[];
   missing?: string[];
 };
+/** This session's own hub calls (#9): closed metadata only, never a body, note, path or output. */
+export type AgentHubCompanionActivity = {
+  rows: { id: string; tool: string; task?: number; verdict?: "approved" | "changes_requested"; to?: string[]; state: "running" | "returned" | "error" | "interrupted"; startedAt: number; endedAt?: number; folded?: number }[];
+  errors: number;
+};
 declare module "claude-code" {
-  interface PluginState { "agent-hub-companion": { reading: AgentHubCompanionReading; compactRows: { expandedIds: string[] }; signals: { notified: string[]; showingStatus: boolean; owner?: number; ended?: true } } }
+  interface PluginState { "agent-hub-companion": { reading: AgentHubCompanionReading; compactRows: { expandedIds: string[] }; signals: { notified: string[]; showingStatus: boolean; owner?: number; ended?: true }; activity: StateFamily<AgentHubCompanionActivity> } }
 }

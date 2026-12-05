@@ -1,6 +1,7 @@
 import type { EngineInterface, Register, RenderElement } from "claude-code";
 import { attentionFacts, attentionLines } from "./attention.ts";
-import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
+import { activityLines, closeRow, EMPTY, openRow, type Activity } from "./activity.ts";
+import { compactHubToolRow, compactId, compactIds, hubToolMeta, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
 import { diffAttention, freshReading, knownAbsent, notificationText, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
@@ -10,6 +11,42 @@ const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
 const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
+/** Rows (#9): one member of the `activity` family per plugin copy and conversation. The copy keeps its rows in memory
+ * and writes them whole to its own member, one write at a time, never reading a member back: no older copy (before a
+ * reload) and no retired conversation (before /clear) ever writes the member the pane reads. */
+type ActivityLog = { id: string; value: Activity; writing?: Promise<void>; dirty?: boolean; unwritten?: boolean; retired?: true };
+const freshLog = (copy: string, epoch: number): ActivityLog => ({ id: `${copy}.${epoch}`, value: EMPTY });
+/** Applies `change` in memory and writes the whole list. A retired log takes no change. */
+function changeActivity($: EngineInterface, log: ActivityLog, change: (activity: Activity) => Activity): Promise<void> {
+  if (log.retired) return Promise.resolve();
+  const after = change(log.value);
+  // An unchanged list is written again only while the last write failed, so a later change retries it.
+  if (after === log.value && !log.unwritten) return Promise.resolve();
+  log.value = after;
+  // The pane draws this record, so it is drawn again now, whatever becomes of the write.
+  try { $.ui.invalidate("ui.render"); } catch { /* The next redraw shows it. */ }
+  return flushActivity($, log);
+}
+/** At most one write in flight per log, and at most one more owed: changes made meanwhile only mark the list dirty,
+ * and the write in flight writes the latest list again when it settles. A failed write is healed by the next. A write
+ * that never settles holds no queue: later changes just keep the list in memory. */
+function flushActivity($: EngineInterface, log: ActivityLog): Promise<void> {
+  if (log.writing) { log.dirty = true; return log.writing; }
+  // The marker is in place before the host is called, so even a write that throws at once clears it again; it is
+  // cleared in the same step as the last dirty check, so no change can mark it in between and be lost.
+  let settle!: () => void;
+  const run = new Promise<void>(resolve => { settle = resolve; });
+  log.writing = run;
+  void (async () => {
+    try {
+      do {
+        log.dirty = false;
+        try { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); log.unwritten = false; } catch { log.unwritten = true; /* The next change writes the whole list again. */ }
+      } while (log.dirty);
+    } finally { log.writing = undefined; settle(); }
+  })();
+  return run;
+}
 
 async function realRoot($: EngineInterface) {
   const spelling = await $.session.root();
@@ -246,6 +283,12 @@ function createController($: EngineInterface, selected: { root: string; placemen
 /** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional and not native-qualified. */
 export const register: Register = (on, options) => {
   const settings = signalSettings(options);
+  // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
+  const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
+  let activitySeq = 0;
+  // ponytail: each reload and /clear leaves one small unread member in session-only state; prune if that ever shows.
+  const copy = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+  let activityLog = freshLog(copy, 0);
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -277,7 +320,34 @@ export const register: Register = (on, options) => {
     return result;
   });
   on("tool.call", async ($, e, next) => {
-    const result = await next(e);
+    let row: string | undefined;
+    // The call's conversation: after /clear its log is retired and takes no change.
+    const log = activityLog;
+    if (activityOn && e.agentId === undefined) {
+      try {
+        const meta = hubToolMeta(e.tool, e);
+        if (meta) {
+          const id = compactId(e.tool_use_id) ? e.tool_use_id : `call-${++activitySeq}`, now = Date.now();
+          // Not awaited (nor the closes below): the queue keeps open before close, and neither the call nor the
+          // refresh after it waits on a row write, so rows never shift a read across the refresh throttle.
+          changeActivity($, log, activity => openRow(activity, meta, id, now)).catch(() => { /* Row faults cannot touch the call. */ });
+          row = id;
+        }
+      } catch { row = undefined; /* Row faults cannot touch the call. */ }
+    }
+    let result: Awaited<ReturnType<typeof next>>;
+    try { result = await next(e); } catch (error) {
+      if (row) { const id = row, now = Date.now(); changeActivity($, log, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
+      throw error;
+    }
+    if (row) try {
+      const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || ("deny" in result && typeof result.deny === "string"));
+      changeActivity($, log, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
+    } catch {
+      // An outcome that cannot be read closes as returned, never left running; the result itself passes unchanged.
+      const id = row, now = Date.now();
+      changeActivity($, log, activity => closeRow(activity, id, "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
+    }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
     }
@@ -287,11 +357,30 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
+    if (activityOn) {
+      // At the boundary, before any await: the next conversation starts on a fresh member at once, and the retired
+      // one is emptied by its own writer, unawaited.
+      const retired = activityLog;
+      activityLog = freshLog(copy, uiEpoch);
+      retired.value = EMPTY; retired.retired = true;
+      flushActivity($, retired).catch(() => { /* The pane no longer reads it. */ });
+      // A drawn pane is subscribed to the retired member, whose empty write may wait behind a stalled one: draw it
+      // again now, so it reads the fresh member.
+      try { $.ui.invalidate("ui.render"); } catch { /* The next redraw reads the fresh member. */ }
+    }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
     } catch { /* UI cleanup cannot replace the session end. */ }
+    return next(e);
+  });
+  if (activityOn) on("prompt.submit", async ($, e, next) => {
+    // The error count stands until the person's next composer prompt. The reset is not awaited: the prompt passes
+    // untouched and undelayed, so this hook observes a submission and never intercepts one.
+    if (e.origin.kind === "composer") {
+      changeActivity($, activityLog, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity).catch(() => { /* Display state cannot replace a prompt. */ });
+    }
     return next(e);
   });
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
@@ -338,6 +427,16 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = $.ui.resolve(e);
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
+    let activity: ReturnType<typeof activityLines> | undefined;
+    // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was. A draw that began
+    // before a /clear reads the retired conversation's moment, so it shows no rows.
+    if (activityOn) try {
+      // The rows come from this copy's own record in memory, for the current conversation as the draw ends. The read
+      // only subscribes the draw to the current member (its writes redraw the pane) and is not awaited, so a stalled
+      // or failing read never holds or breaks the rest of the pane.
+      $.state.get({ plugin: "agent-hub-companion", key: "activity", id: activityLog.id }).catch(() => { /* The next write redraws. */ });
+      activity = activityLines(activityLog.value, Date.now());
+    } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [
@@ -345,7 +444,7 @@ export const register: Register = (on, options) => {
       { key: "help", label: "Help", hotkey: "h", onPress: () => { if (live()) for (const line of HELP) $.ui.log(line); } },
     ];
     return h(Box, { flexDirection: "column" },
-      ...paneRows(value ?? { state: "unknown" }, Date.now(), selected.root).map((row, i) => h(Text, { key: String(i), ...(row.tone === "heading" ? { bold: true } : row.tone === "warning" ? { color: "warning" } : row.tone === "dim" ? { dimColor: true } : {}) }, row.text)),
+      ...paneRows(value ?? { state: "unknown" }, Date.now(), selected.root, activity).map((row, i) => h(Text, { key: String(i), ...(row.tone === "heading" ? { bold: true } : row.tone === "warning" ? { color: "warning" } : row.tone === "dim" ? { dimColor: true } : {}) }, row.text)),
       h(Box, { key: "keys", flexDirection: "row", gap: 1 }, ...keys.map(props => h(Button, props)))) as RenderElement;
   });
 };

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 const folder = new URL("../", import.meta.url);
 const matrix = JSON.parse(readFileSync(new URL("support-matrix.json", folder), "utf8"));
 const names = ["terminal", "desktop", "vscode", "mobile"];
-const legs = ["pane", "attentionBand", "compactOriginal", "composerOrigin", "modelInputsOnOff", "disableRemove", "standaloneHub", "statusReadBounds"];
+const legs = ["pane", "attentionBand", "compactOriginal", "composerOrigin", "modelInputsOnOff", "disableRemove", "standaloneHub", "statusReadBounds", "hotkeys", "doctor", "statusLine", "notifications", "activityRows"];
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === "object" && !Array.isArray(value);
 const version = (value: unknown): value is string => typeof value === "string" && /^\d+\.\d+\.\d+$/.exec(value)?.[0] === value;
 function earlier(left: string, right: string): boolean {
@@ -58,6 +58,8 @@ test("committed manual-only matrix has four independent unqualified receipts and
   expect(matrix.distribution.mode).toBe("manual_session_only"); expect(matrix.distribution.marketplaceCompanionEntry).toBe(true); expect(matrix.distribution.marketplaceInstallQualified).toBe(false); expect(matrix.distribution.profileInstallationQualified).toBe(false);
   expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual([]);
   for (const row of matrix.surfaces) { expect(row.verdict).not.toBe("supported"); expect(receipt(actual.get(row.receipt))?.status).toBe("NOT RUN"); }
+  // Each receipt lists every leg a promotion needs, so none can be skipped by omission (#4 R5).
+  for (const row of matrix.surfaces) expect(Object.keys(receipt(actual.get(row.receipt))?.native ?? {}).sort()).toEqual([...legs].sort());
   // The ahub-side half (agent-hub's own marketplace lists only `agent-hub`) stays in agent-hub's test/companion-contract.test.ts. This repository's marketplace lists this one plugin and nothing else.
   const marketplace = JSON.parse(readFileSync(new URL("../.claude-plugin/marketplace.json", import.meta.url), "utf8"));
   expect(marketplace.plugins.map((plugin: any) => plugin.name)).toEqual(["agent-hub-companion"]);

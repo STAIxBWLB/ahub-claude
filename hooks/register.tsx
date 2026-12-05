@@ -57,7 +57,9 @@ function createController($: EngineInterface, selected: { root: string; placemen
       let paneNote = selected.placement;
       try {
         const pane = (await $.ui.panes()).find(row => row.id === PANE);
-        paneNote = !pane ? undefined : pane.isPlaced === false ? selected.placement ?? "it waits undrawn" : undefined;
+        // No pane listed: either closed (nothing to report) or the host refused the open, which stays reported until /hub retries.
+        paneNote = !pane ? (selected.placement?.startsWith("the host refused") ? selected.placement : undefined)
+          : pane.isPlaced === false ? selected.placement ?? "it waits undrawn" : undefined;
       } catch { /* An older host without panes(): the open's answer stands. */ }
       return { claudeCode, paneNote };
     },

@@ -1,5 +1,5 @@
 /** /hub doctor and /hub help text. Pure: no host, filesystem, process or persistence access. */
-import { FIXES, MIN_AHUB, SENTENCES, UPGRADE, older, type Reading } from "./status.ts";
+import { FIXES, MIN_AHUB, SEMVER, SENTENCES, UPGRADE, older, type Reading } from "./status.ts";
 
 /** The Claude Code declaration the module is checked against (host-contract-v1.json r0). */
 export const DECLARED_CLAUDE_CODE = "2.1.337";
@@ -17,7 +17,7 @@ export const HELP = [
 ];
 
 const reached = (r: Reading) => ["running", "partial", "stale", "unavailable_version"].includes(r.state);
-const version = /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/;
+
 
 /** The host's reason names what seats the pane: a width floor, or a surface that places panes (none attached: no-surface). */
 export const paneFix = (note: string): string => /^no-surface/.test(note) ? "attach a terminal or desktop session that shows panes, then /hub."
@@ -37,7 +37,7 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
     : `Hub version: ${r.version} (contract companion-cli-v1, ${MIN_AHUB} or later).`);
   out.push(r.state === "binding" ? `Project binding: refused; the hub's folder or project id is not this session's. Fix: ${FIXES.binding}`
     : reached(r) ? "Project binding: the hub's folder and project id match this session." : "Project binding: not checked.");
-  const cc = facts.claudeCode && version.test(facts.claudeCode) ? facts.claudeCode : undefined;
+  const cc = facts.claudeCode && SEMVER.test(facts.claudeCode) ? facts.claudeCode : undefined;
   out.push(!cc ? "Claude Code: version unknown. Check: claude --version in a terminal."
     : older(cc, DECLARED_CLAUDE_CODE) ? `Claude Code ${cc}: older than the declared types (${DECLARED_CLAUDE_CODE}); some views may not draw. Fix: claude update in a terminal.`
     : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; no surface is natively qualified yet).`);

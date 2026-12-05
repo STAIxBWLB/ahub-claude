@@ -2,6 +2,8 @@
 export const LIMITS = { timeoutMs: 5000, maxOutputBytes: 262144, maxRows: 256, maxText: 240 } as const;
 /** The contract's `since` (contract/companion-cli-v1.json). An older hub reads as unavailable_version. */
 export const MIN_AHUB = "0.37.0";
+/** A release with an optional pre-release and optional build metadata, in that order (semver). */
+export const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 /** Dotted numeric comparison; at an equal release a pre-release (0.37.0-rc.1) is older than the release (semver). Build metadata is ignored. */
 export const older = (version: string, than: string): boolean => {
   const a = version.split("+")[0]!.split("-")[0]!.split(".").map(Number), b = than.split(".").map(Number);
@@ -44,7 +46,7 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
   if (raw.cwd !== binding.root || raw.projectId !== binding.projectId) throw new CompanionError("binding");
   const missing: string[] = [];
   const result: Reading = { state: "running", fetchedAt, missing };
-  if (typeof raw.version === "string" && /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/.test(raw.version) && raw.version.length <= LIMITS.maxText) result.version = raw.version;
+  if (typeof raw.version === "string" && SEMVER.test(raw.version) && raw.version.length <= LIMITS.maxText) result.version = raw.version;
   else missing.push("version");
   if (object(raw.peers) && Object.keys(raw.peers).length <= LIMITS.maxRows) {
     result.peers = Object.entries(raw.peers).map(([id, peer]) => {

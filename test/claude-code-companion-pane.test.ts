@@ -63,6 +63,8 @@ describe("R2 pane grouped by what each peer needs", () => {
     expect(projectReading(raw({}, { version: "0.38.0-rc.1" }), binding, 1).state).not.toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.37.0-rc.1" }), binding, 1).state).toBe("unavailable_version");
     expect(projectReading(raw({}, { version: "0.37.0+build.5" }), binding, 1).state).not.toBe("unavailable_version");
+    const rcBuild = projectReading(raw({}, { version: "0.37.0-rc.1+build.5" }), binding, 1);
+    expect(rcBuild.version).toBe("0.37.0-rc.1+build.5"); expect(rcBuild.state).toBe("unavailable_version");
     expect(doctorLines({ state: "partial", peers: [] }, {}).find(line => line.startsWith("Hub version"))).toContain("Fix: In a terminal:");
   });
 });
@@ -233,6 +235,7 @@ describe("R2 pane keys on the registered module", () => {
     try {
       const text = (await m.invoke("command.run", { args: "", origin: { kind: "composer" } })).text;
       expect(text).toContain("the host refused to open it"); expect(text).toContain("Fix: disable the other plugin or hook");
+      expect((await m.invoke("command.run", { args: "doctor", origin: { kind: "composer" } })).text).toContain("Pane: not shown: the host refused to open it");
     } finally { m.restore(); }
   });
   test("doctor reports the pane's placement as the host has it now, not the open's earlier answer", async () => {

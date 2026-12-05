@@ -144,7 +144,7 @@ test("AC6: /clear and session end empty the list; subagent calls never add a row
   for (const reason of ["clear", "prompt_input_exit"]) {
     const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
     await host.call("hub_send", 1, undefined, { agentId: "sub" });
-    expect(host.activity()).toEqual({ rows: [], errors: 0 });
+    expect(host.activity()).toBeUndefined();
     await host.call("hub_send", 2, () => ({ result: 1, text: "", ref: "", isError: true }));
     const prompt = { origin: { kind: "composer" }, text: "hello" };
     let seen: unknown;
@@ -339,4 +339,19 @@ test("a start claim whose write is held across /clear never restores the retired
   expect(host.activity()).toEqual({ rows: [], errors: 0 });
   await host.call("hub_task_done", 1201, () => ({ result: "ok", text: "ok", ref: "r" }));
   expect(host.activity().rows.map((row: any) => row.tool)).toEqual(["hub_task_done"]);
+});
+
+test("a reload that keeps rows on keeps an error the old copy committed before the new copy's first change", async () => {
+  elements();
+  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
+  let finish!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const old = before.call("hub_send", 1300, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
+  await before.settle();
+  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
+  finish(); await old; await before.settle();
+  expect(after.activity().errors).toBe(1);
+  await after.call("hub_task_done", 1301, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(after.activity().errors).toBe(1);
+  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"]]);
 });

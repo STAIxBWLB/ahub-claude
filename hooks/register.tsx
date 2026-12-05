@@ -14,9 +14,11 @@ const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
 /** This activation's rows: memory is the authority, loaded from $.state once, because every $.state.get of one
  * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole,
- * but only over the version this activation last read or wrote: a reload's new activation, a reset or a retire
- * moves the version, and a retired writer's change is then refused instead of publishing its stale list. */
-type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number };
+ * but only over the version this activation last read or wrote, so a retired writer (a copy from before a reload, or
+ * a conversation before /clear) is refused instead of publishing its stale list. `inherit`: after a reload with rows
+ * on, the first change takes the rows over: running rows from the previous copy close as interrupted (their closes
+ * belong to that copy, refused from then on), while everything it committed before that change is kept. */
+type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
@@ -24,40 +26,38 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
     if (queue.value === undefined || queue.version === undefined) {
       const held = await $.state.get(ACTIVITY);
       if (epoch !== queue.epoch()) return;
-      queue.value = activityOf(held.value); queue.version = held.version;
+      const stored = activityOf(held.value), now = Date.now();
+      queue.value = queue.inherit ? stored.rows.reduce((activity, row) => (row.state === "running" ? closeRow(activity, row.id, "interrupted", now) : activity), stored) : stored;
+      queue.version = held.version;
     }
     const after = change(queue.value);
-    if (after === queue.value) return;
+    if (after === queue.value && !queue.inherit) return;
     const written = await $.state.set(ACTIVITY, after, { ifVersion: queue.version });
     if (epoch !== queue.epoch()) return;
     // ponytail: a refused change is dropped (another writer won); the next change reloads. A retry here would read
     // this dispatch's stale moment again.
     if (written.isSet === false) { queue.value = undefined; return; }
-    queue.value = after; queue.version = written.version;
+    queue.value = after; queue.version = written.version; queue.inherit = false;
   });
   queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
   return run;
 }
 
-/** This copy takes the rows over, with one unconditional write that moves the version, so every write a retired
- * copy (from before a reload) or a retired conversation still has in flight is refused. "keep" (session.start with
- * rows on) carries the rows over and closes running ones as interrupted: their closes belong to the old copy, which
- * can no longer write. "empty" (rows off at start, so it also fences a retired copy's first write; session end with rows on) stores
- * the empty list: no row. "retire" (session end with rows off) writes only over stored rows, so a /clear with rows
- * off has no state effect. Never
- * queued behind a slow write; later changes wait on it. */
+/** Start and end of a conversation, in order (a start claim never lands after a clear's). "keep" (start with rows
+ * on) writes nothing: the first change takes the rows over (`inherit`). "empty" (start with rows off, session end
+ * with rows on) stores the empty list, no row, unconditionally: the version moves, so every write a retired copy or
+ * conversation still has in flight is refused. "retire" (session end with rows off) writes only over stored rows, so
+ * a /clear with rows off has no state effect. Never queued behind a slow change; later changes wait on it. */
 function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
-  queue.value = undefined; queue.version = undefined;
-  // Claims run in order (each one get and one set): a start claim still in flight never lands after a clear's.
+  queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep";
   const run = queue.claiming.then(async () => {
-    let value = EMPTY;
-    if (mode !== "empty") {
-      const now = Date.now(), stored = activityOf((await $.state.get(ACTIVITY)).value);
-      if (mode === "retire" && !stored.rows.length && !stored.errors) return;
-      if (mode === "keep") value = stored.rows.reduce((activity, row) => (row.state === "running" ? closeRow(activity, row.id, "interrupted", now) : activity), stored);
+    if (mode === "keep") return;
+    if (mode === "retire") {
+      const stored = activityOf((await $.state.get(ACTIVITY)).value);
+      if (!stored.rows.length && !stored.errors) return;
     }
-    const written = await $.state.set(ACTIVITY, value);
-    queue.value = value; queue.version = written.version;
+    const written = await $.state.set(ACTIVITY, EMPTY);
+    queue.value = EMPTY; queue.version = written.version;
   });
   queue.claiming = queue.tail = run.catch(() => { /* The next change reloads. */ });
   return run;

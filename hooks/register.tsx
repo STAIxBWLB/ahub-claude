@@ -47,7 +47,7 @@ function createController($: EngineInterface, selected: { root: string; placemen
     },
     hostFacts: async () => {
       let claudeCode: string | undefined;
-      try { claudeCode = typeof $.session.version === "function" ? note((await $.session.version()).version) : undefined; } catch { /* Unknown stays unknown. */ }
+      try { claudeCode = note((await $.session.version()).version); } catch { /* An older host without session.version: unknown stays unknown. */ }
       return { claudeCode, paneNote: selected.placement };
     },
   });

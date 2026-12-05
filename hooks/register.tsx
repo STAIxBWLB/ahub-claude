@@ -38,6 +38,8 @@ type SessionSignals = {
   generation: number;
   /** Keys whose notify has not settled: never raised twice, never cancelled before it is out. */
   sending: Set<string>;
+  /** Sending keys a later reading proved gone (or notify turned off): cancelled as soon as their send settles. */
+  revoke: Set<string>;
 };
 
 const record = (sent: SentSignals) => JSON.stringify({ notified: sent.notified, showingStatus: sent.showingStatus });
@@ -80,6 +82,10 @@ async function reconcileSignals($: EngineInterface, settings: SignalSettings, si
   }
   const wanted = fresh && settings.notify === "attention" ? attentionFacts(reading, root, now) : new Map<string, string>();
   const { raised, cleared } = diffAttention(new Set(sent.notified), wanted);
+  for (const key of signals.sending) {
+    if (wanted.has(key)) signals.revoke.delete(key);
+    else if (settings.notify === "off" || fresh && knownAbsent(reading, key, now)) signals.revoke.add(key);
+  }
   for (const key of cleared) {
     if (!current()) break;
     // With notify on, only a fresh reading that proves the fact gone cancels; unknown data keeps the notification.
@@ -97,9 +103,9 @@ async function reconcileSignals($: EngineInterface, settings: SignalSettings, si
     try {
       // Recorded even when superseded: the notification is out either way.
       if ((await $.ui.notify(notificationText(key), { title: "agent-hub", key }))?.isSent) {
-        if (live()) sent.notified.push(key); else await $.ui.cancelNotify(key);
+        if (signals.revoke.delete(key) || !live()) await $.ui.cancelNotify(key); else sent.notified.push(key);
       }
-    } catch { /* Not sent: a later fresh reading raises it again. */ } finally { signals.sending.delete(key); }
+    } catch { /* Not sent: a later fresh reading raises it again. */ } finally { signals.sending.delete(key); signals.revoke.delete(key); }
   }
   if (live()) await persistSignals($, signals);
 }
@@ -119,16 +125,19 @@ async function retireSignals($: EngineInterface, settings: SignalSettings, signa
   }
 }
 
+/** Not awaited by session.end: a host call that never settles must not hold /clear or exit open. Works on a snapshot,
+ * so a publish after /clear keeps what it records meanwhile. */
 async function clearSignals($: EngineInterface, signals: SessionSignals): Promise<void> {
-  signals.generation++;
+  const generation = ++signals.generation;
+  for (const key of signals.sending) signals.revoke.add(key);
   const sent = await sentSignals($, signals);
-  const remaining: string[] = [];
-  for (const key of sent.notified) {
-    try { await $.ui.cancelNotify(key); } catch { remaining.push(key); }
+  const keys = sent.notified;
+  sent.notified = [];
+  for (const key of keys) {
+    try { await $.ui.cancelNotify(key); } catch { sent.notified.push(key); }
   }
-  sent.notified = remaining;
-  if (sent.showingStatus) {
-    try { await $.ui.status(undefined); sent.showingStatus = false; } catch { /* Try again if the session continues. */ }
+  if (sent.showingStatus && signals.generation === generation) {
+    try { await $.ui.status(undefined); if (signals.generation === generation) sent.showingStatus = false; } catch { /* Try again if the session continues. */ }
   }
   await persistSignals($, signals);
 }
@@ -196,7 +205,7 @@ export const register: Register = (on, options) => {
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
-  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, generation: 0, sending: new Set() };
+  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, generation: 0, sending: new Set(), revoke: new Set() };
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     await (controller ??= createController($, selected, settings, signals)).event("session.start");
@@ -225,7 +234,7 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
-    try { await clearSignals($, signals); } catch { /* Optional signal cleanup cannot replace the session end. */ }
+    clearSignals($, signals).catch(() => { /* Optional signal cleanup cannot replace the session end. */ });
     try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });

@@ -30,7 +30,7 @@ test("notification edges reuse proven facts while the band retains its exact com
   expect(diffAttention(new Set(current.keys()), attentionFacts(reading, root, 500)).cleared).toEqual(["permission"]);
 });
 
-function fixture(options: Record<string, string>, send: () => boolean | Promise<boolean> = () => true, cancel: () => boolean = () => true) {
+function fixture(options: Record<string, string>, send: () => boolean | Promise<boolean> = () => true, cancel: () => boolean | Promise<boolean> = () => true) {
   type Handler = (host: any, event: any, next: (event: any) => any) => any;
   const hooks = new Map<string, Handler>();
   function reload(nextOptions: Record<string, string>) {
@@ -65,7 +65,7 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
       panes: async () => [{ id: "agent-hub", isPlaced: false }],
       status: async (text: string | undefined) => { statuses.push(text); await statusGate; },
       notify: async (text: string, { key }: { key: string }) => { raised.push(key); messages.push(text); return { isSent: await send() }; },
-      cancelNotify: async (key: string) => { cleared.push(key); return { isSent: cancel() }; },
+      cancelNotify: async (key: string) => { cleared.push(key); return { isSent: await cancel() }; },
     },
   };
   return {
@@ -116,7 +116,7 @@ test("registered signals neither reread nor cancel on stale or refused data", as
     expect(host.cleared).toEqual(["held:codex"]);
     expect(host.argv).toHaveLength(4);
     expect(host.statuses.at(-1)).toContain("0/0 peers");
-    await host.invoke("session.end", { reason: "exit" });
+    await host.invoke("session.end", { reason: "exit" }); await host.settle();
     expect(host.statuses.at(-1)).toBeUndefined();
   } finally { Date.now = originalNow; }
 });
@@ -147,7 +147,7 @@ test("notification text has no project folder and clear or exit cancels sent key
     await host.invoke("session.start");
     expect(host.messages).toEqual(["Held deliveries need review. Run /hub console."]);
     expect(host.messages[0]).not.toContain(root);
-    await host.invoke("session.end", { reason });
+    await host.invoke("session.end", { reason }); await host.settle();
     expect(host.cleared).toEqual(["held:codex"]);
   }
 });
@@ -160,7 +160,7 @@ test("a notification sent during session exit is cancelled when the send complet
   const host = fixture(enabled, () => { entered(); return result; });
   const starting = host.invoke("session.start");
   await enteredSend;
-  await host.invoke("session.end", { reason: "exit" });
+  await host.invoke("session.end", { reason: "exit" }); await host.settle();
   finish(true);
   await starting;
   await host.settle();
@@ -289,7 +289,7 @@ test("a refused bookkeeping write neither re-raises a sent notification nor lose
     now += 1000;
     await host.invoke("turn.complete");
     expect(host.raised).toEqual(["held:codex"]);
-    await host.invoke("session.end", { reason: "exit" });
+    await host.invoke("session.end", { reason: "exit" }); await host.settle();
     expect(host.cleared).toEqual(["held:codex"]);
   } finally { Date.now = originalNow; }
 });
@@ -353,4 +353,30 @@ test("a notification that never settles does not stop later status lines or noti
     expect(host.raised).toEqual(["held:codex", "budget:codex"]);
     expect(host.statuses.at(-1)).toContain("3 held");
   } finally { Date.now = originalNow; }
+});
+
+test("a send still pending when a fresh reading proves its fact gone is cancelled once it is out", async () => {
+  const originalNow = Date.now;
+  let now = 100000, finish!: (sent: boolean) => void;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => new Promise<boolean>(resolve => { finish = resolve; }));
+    await host.invoke("session.start"); await host.settle();
+    expect(host.raised).toEqual(["held:codex"]);
+    host.replace({ cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "idle" } }, tasks: {}, needs: {} });
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.cleared).toEqual([]);
+    finish(true); await host.settle();
+    expect(host.cleared).toEqual(["held:codex"]);
+    await host.invoke("session.end", { reason: "exit" }); await host.settle();
+    expect(host.cleared).toEqual(["held:codex"]);
+  } finally { Date.now = originalNow; }
+});
+
+test("a cancellation that never settles does not hold the session end", async () => {
+  const host = fixture(enabled, () => true, () => new Promise<boolean>(() => {}));
+  await host.invoke("session.start"); await host.settle();
+  expect(await host.invoke("session.end", { reason: "exit" })).toBeUndefined();
+  expect(host.cleared).toEqual(["held:codex"]);
 });

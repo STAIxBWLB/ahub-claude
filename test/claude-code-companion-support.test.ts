@@ -55,11 +55,16 @@ function completedFixture(surface: string) {
   return `# Synthetic test copy only\n\n\`\`\`json\n${JSON.stringify({ schema: 1, surface, status: "PASSED", observedAt: "2026-11-10T00:00:00Z", platform: "fixtureOS", claudeCodeVersion: "9.9.9", sourceHead: "a".repeat(40), native: Object.fromEntries(surfaceLegs(surface).map(leg => [leg, "PASSED"])), actionCounts: { knownNotice: 0, refresh: 1, completeConsole: 2 }, minimumVersionEvidence: null, evidenceRefs: ["synthetic-test-only"] })}\n\`\`\``;
 }
 
-test("committed manual-only matrix has four independent unqualified receipts and unknown minimum", () => {
+test("committed matrix: only the terminal is qualified, by its own receipt, and the minimum stays unknown", () => {
   expect(matrixErrors(matrix, actual)).toEqual([]);
   expect(matrix.distribution.mode).toBe("manual_session_only"); expect(matrix.distribution.marketplaceCompanionEntry).toBe(true); expect(matrix.distribution.marketplaceInstallQualified).toBe(false); expect(matrix.distribution.profileInstallationQualified).toBe(false);
-  expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual([]);
-  for (const row of matrix.surfaces) { expect(row.verdict).not.toBe("supported"); expect(receipt(actual.get(row.receipt))?.status).toBe("NOT RUN"); }
+  expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual(["2.1.337"]);
+  // The #4 R5 terminal receipt qualifies the terminal alone; every other surface stays unqualified with a NOT RUN receipt.
+  for (const row of matrix.surfaces) {
+    const qualified = row.name === "terminal";
+    expect(row.verdict === "supported").toBe(qualified);
+    expect(receipt(actual.get(row.receipt))?.status).toBe(qualified ? "PASSED" : "NOT RUN");
+  }
   // Each receipt lists every leg a promotion needs, so none can be skipped by omission (#4 R5).
   for (const row of matrix.surfaces) expect(Object.keys(receipt(actual.get(row.receipt))?.native ?? {}).sort()).toEqual([...surfaceLegs(row.name)].sort());
   // The ahub-side half (agent-hub's own marketplace lists only `agent-hub`) stays in agent-hub's test/companion-contract.test.ts. This repository's marketplace lists this one plugin and nothing else.

@@ -14,7 +14,7 @@ Installed Claude Code **2.1.319** ran only with isolated HOME and CLAUDE_CONFIG_
 | `session.receive` channel deliveries and origin | unproven | Drop channel-row rendering and delivery-trigger refresh |
 | `$.ui.status` with user statusLine and quota tee | unproven | Drop the status-line entry; do not touch user statusLine or tee |
 | `command.run` composer, model and plugin origins | unproven | Admit no effectful slash command until native origin proof; non-composer gets text only |
-| Terminal, desktop, VS Code and mobile drawing | unproven | Each surface stays unqualified with its own NOT RUN receipt |
+| Terminal, desktop, VS Code and mobile drawing | unproven here | Qualification lives in each surface's own receipt (`support-matrix.json`); the terminal passed on 2.1.337 in #4 R5 |
 | Minimum Claude Code version | unproven | 2.1.319 is an observed CLI version, not a minimum or supported-mod promise |
 | `ahub tail` as safe event source | unsupported | Agent-marked CLI refuses it; its free text stream is excluded; no polling replacement |
 

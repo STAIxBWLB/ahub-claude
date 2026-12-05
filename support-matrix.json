@@ -1,23 +1,25 @@
 {
   "schema": 2,
-  "verdict": "fixture_only",
+  "verdict": "per_surface",
   "declaredVersion": "2.1.337",
   "minimumSupportedVersion": null,
-  "nativeSupportedVersions": [],
+  "nativeSupportedVersions": [
+    "2.1.337"
+  ],
   "surfaces": [
     {
       "name": "terminal",
-      "status": "NOT RUN",
+      "status": "PASSED",
       "receipt": "receipts/terminal.md",
-      "verdict": "fixture_only",
-      "qualifiedVersion": null,
-      "reason": "Declared/source fixtures only; native pane, band, origins, rows and disable workflow have not been observed.",
+      "verdict": "supported",
+      "qualifiedVersion": "2.1.337",
+      "reason": "Native receipt receipts/terminal.md: every terminal leg PASSED on Claude Code 2.1.337 at the qualified head. Compact hub rows are not drawn there (the terminal collapses MCP calls) and are not part of this verdict.",
       "features": {
-        "pane": "unqualified",
-        "attentionBand": "declared-only",
-        "compactRows": "unqualified"
+        "pane": "qualified",
+        "attentionBand": "qualified",
+        "compactRows": "not-drawn"
       },
-      "qualifiedSourceHead": null
+      "qualifiedSourceHead": "97fbac529a1e5487ca30eb79ade32ea757e5c645"
     },
     {
       "name": "desktop",
@@ -86,7 +88,7 @@
   ],
   "evidence": {
     "source": "test/claude-code-companion-status.test.ts with fake host and C0 fake CLI",
-    "native": "NOT RUN",
+    "native": "terminal PASSED (receipts/terminal.md); desktop, VS Code and mobile not run",
     "hostedCI": "PR-specific; never inferred from fixtures",
     "staticValidation": "Claude Code2.1.319 plugin validate --json on isolated allowlisted copy: exit0, no manifest/hook errors; author/icon warnings; no plugin load/model/native UI",
     "sourceCliMeasurement": {
@@ -99,7 +101,7 @@
       "ceiling": "One sourceCLI observation; first-id pin, not independent registry/cross-refresh attestation; no raw packet retained"
     },
     "c2ModelInput": "Actual registered fake-host model chains ON/OFF plus three counterfactual mutation controls; source proof only",
-    "nativeBandRaisedCleared": "NOT RUN",
+    "nativeBandRaisedCleared": "PASSED on terminal (receipts/terminal.md)",
     "c3StaticValidation": {
       "status": "UNVERIFIED",
       "validateStatus": "NOT RUN",

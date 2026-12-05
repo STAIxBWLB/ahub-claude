@@ -1,37 +1,51 @@
 # Claude Code terminal native receipt
 
-Status: **NOT RUN**. This is an uncompleted person-run receipt, not support evidence. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
+Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30eb79ade32ea757e5c645`, observed 2026-12-06 KST. Claude drove the session through tmux in an isolated HOME and CLAUDE_CONFIG_DIR against a scratch hub (ahub 0.53.0); the person signed in and decided this split on 2026-12-06 (#4 R5). Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
 
 ```json
 {
   "schema": 1,
   "surface": "terminal",
-  "status": "NOT RUN",
-  "observedAt": null,
-  "platform": null,
-  "claudeCodeVersion": null,
-  "sourceHead": null,
+  "status": "PASSED",
+  "observedAt": "2026-12-05T16:51:00Z",
+  "platform": "macOS 27.2.1 arm64, tmux 3.8 at 200x50",
+  "claudeCodeVersion": "2.1.337",
+  "sourceHead": "97fbac529a1e5487ca30eb79ade32ea757e5c645",
   "native": {
-    "pane": "NOT RUN",
-    "attentionBand": "NOT RUN",
-    "composerOrigin": "NOT RUN",
-    "modelInputsOnOff": "NOT RUN",
-    "disableRemove": "NOT RUN",
-    "standaloneHub": "NOT RUN",
-    "statusReadBounds": "NOT RUN",
-    "hotkeys": "NOT RUN",
-    "doctor": "NOT RUN",
-    "statusLine": "NOT RUN",
-    "notifications": "NOT RUN",
-    "activityRows": "NOT RUN"
+    "pane": "PASSED",
+    "attentionBand": "PASSED",
+    "composerOrigin": "PASSED",
+    "modelInputsOnOff": "PASSED",
+    "disableRemove": "PASSED",
+    "standaloneHub": "PASSED",
+    "statusReadBounds": "PASSED",
+    "hotkeys": "PASSED",
+    "doctor": "PASSED",
+    "statusLine": "PASSED",
+    "notifications": "PASSED",
+    "activityRows": "PASSED"
   },
   "actionCounts": {
-    "knownNotice": null,
-    "refresh": null,
-    "completeConsole": null
+    "knownNotice": 0,
+    "refresh": 1,
+    "completeConsole": 2
   },
   "minimumVersionEvidence": null,
-  "evidenceRefs": []
+  "evidenceRefs": [
+    "00 install: scratch catalog url source pinned to the head; installed copy equals git archive of the head (only the host's .in_use marker differs)",
+    "01, 13, 15 attentionBand: a real needs_review hold raised the band at start; settled by peer B (14), the band cleared on the next read",
+    "02 pane: /hub opens the pane with one read",
+    "03, 04 hotkeys: ctrl+x tab focuses the pane; r one read, h zero reads, help lines carry no path",
+    "06 composerOrigin: the model's Skill(hub) is refused by the host (runs only when you type it); composer /hub reads once",
+    "06-reads.log statusReadBounds: idle 20 s 0, start 1, /hub 1, r 1, h 0, doctor 1, end of turn 1; every argv is --project <root> status --json with cwd = root",
+    "05, 07, 08, 09, 10 doctor: healthy; missing ahubPath target; ahub not on PATH; hub stopped; binding refused from a subfolder, each named with its fix, one read each",
+    "01, 09, 10, 11, 17 statusLine: shown beside a user statusLine command; retired on an unreadable hub, a refused binding and a reading older than 60 s (on redraw, no read); off shows none",
+    "12, 17 notifications: one plugin_notification per session for a real hold, none on two unchanged refreshes; off sends none with a hold present",
+    "16, 18 activityRows: on lists hub_inbox and hub_delivery_resolve with state and duration only; off lists none after a hub call",
+    "19-22 modelInputsOnOff: /context categories equal enabled and disabled (second pair identical; first enabled run listed one extra remote connector tool; the companion registers no tool)",
+    "23, 24 disableRemove and standaloneHub: disabled and uninstalled, session A shows no companion surface and makes no read; peer B receives and answers a hub channel message",
+    "Captures are kept by the person outside the repository: they contain local paths"
+  ]
 }
 ```
 

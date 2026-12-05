@@ -118,6 +118,7 @@ or `/plugin` in a session. This removes only that scope's copy and leaves the ma
 - The reading is partial: task lists, permission details, held-delivery details and an offline peer's in-progress work are not available from the status read, and the pane says so.
 - The project binding checks the hub's identity, not that its registration still exists.
 - The pane's age is checked when it is drawn; an idle pane is not redrawn on a timer.
+- Compact tool rows do not show in Claude Code 2.1.337's terminal: it draws each MCP call as one collapsed `Called plugin:agent-hub:agent-hub` line, which the companion cannot change. Show original (`ctrl+o`) lists the calls in full.
 - After a settings change the hub call rows start empty, and one status line or notification may lag until the next event.
 
 # More

@@ -5,6 +5,8 @@ const folder = new URL("../", import.meta.url);
 const matrix = JSON.parse(readFileSync(new URL("support-matrix.json", folder), "utf8"));
 const names = ["terminal", "desktop", "vscode", "mobile"];
 const legs = ["pane", "attentionBand", "compactOriginal", "composerOrigin", "modelInputsOnOff", "disableRemove", "standaloneHub", "statusReadBounds", "hotkeys", "doctor", "statusLine", "notifications", "activityRows"];
+// The #4 R5 terminal dry run on Claude Code 2.1.337 found the terminal collapses MCP calls, so compact rows are not a terminal leg.
+const surfaceLegs = (surface: string): string[] => surface === "terminal" ? legs.filter(leg => leg !== "compactOriginal") : legs;
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === "object" && !Array.isArray(value);
 const version = (value: unknown): value is string => typeof value === "string" && /^\d+\.\d+\.\d+$/.exec(value)?.[0] === value;
 function earlier(left: string, right: string): boolean {
@@ -27,7 +29,7 @@ function surfaceErrors(row: any, text: string | undefined): string[] {
     if (!version(row.qualifiedVersion) || data?.claudeCodeVersion !== row.qualifiedVersion) result.push("qualified version");
     if (typeof data?.sourceHead !== "string" || !/^[a-f0-9]{40}$/.test(data.sourceHead) || data.sourceHead.length !== 40 || data.sourceHead !== row.qualifiedSourceHead) result.push("native head");
     if (typeof data?.observedAt !== "string" || !Number.isFinite(Date.parse(data.observedAt)) || typeof data?.platform !== "string" || !data.platform.trim()) result.push("observation identity");
-    if (!legs.every(leg => data?.native?.[leg] === "PASSED")) result.push("native legs");
+    if (!surfaceLegs(row.name).every(leg => data?.native?.[leg] === "PASSED")) result.push("native legs");
     if (!Array.isArray(data?.evidenceRefs) || !data.evidenceRefs.length || !data.evidenceRefs.every((value: unknown) => typeof value === "string" && value.trim())) result.push("evidence references");
     if (!["knownNotice", "refresh", "completeConsole"].every(key => Number.isSafeInteger(data?.actionCounts?.[key]) && data!.actionCounts[key] >= 0)) result.push("observed actions");
   } else if (row.qualifiedSourceHead !== null) result.push("unqualified head claim");
@@ -50,7 +52,7 @@ function matrixErrors(data: any, texts: Map<string, string>): string[] {
 }
 const actual = new Map<string, string>(names.map(name => [`receipts/${name}.md`, readFileSync(new URL(`receipts/${name}.md`, folder), "utf8")]));
 function completedFixture(surface: string) {
-  return `# Synthetic test copy only\n\n\`\`\`json\n${JSON.stringify({ schema: 1, surface, status: "PASSED", observedAt: "2026-11-10T00:00:00Z", platform: "fixtureOS", claudeCodeVersion: "9.9.9", sourceHead: "a".repeat(40), native: Object.fromEntries(legs.map(leg => [leg, "PASSED"])), actionCounts: { knownNotice: 0, refresh: 1, completeConsole: 2 }, minimumVersionEvidence: null, evidenceRefs: ["synthetic-test-only"] })}\n\`\`\``;
+  return `# Synthetic test copy only\n\n\`\`\`json\n${JSON.stringify({ schema: 1, surface, status: "PASSED", observedAt: "2026-11-10T00:00:00Z", platform: "fixtureOS", claudeCodeVersion: "9.9.9", sourceHead: "a".repeat(40), native: Object.fromEntries(surfaceLegs(surface).map(leg => [leg, "PASSED"])), actionCounts: { knownNotice: 0, refresh: 1, completeConsole: 2 }, minimumVersionEvidence: null, evidenceRefs: ["synthetic-test-only"] })}\n\`\`\``;
 }
 
 test("committed manual-only matrix has four independent unqualified receipts and unknown minimum", () => {
@@ -59,7 +61,7 @@ test("committed manual-only matrix has four independent unqualified receipts and
   expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual([]);
   for (const row of matrix.surfaces) { expect(row.verdict).not.toBe("supported"); expect(receipt(actual.get(row.receipt))?.status).toBe("NOT RUN"); }
   // Each receipt lists every leg a promotion needs, so none can be skipped by omission (#4 R5).
-  for (const row of matrix.surfaces) expect(Object.keys(receipt(actual.get(row.receipt))?.native ?? {}).sort()).toEqual([...legs].sort());
+  for (const row of matrix.surfaces) expect(Object.keys(receipt(actual.get(row.receipt))?.native ?? {}).sort()).toEqual([...surfaceLegs(row.name)].sort());
   // The ahub-side half (agent-hub's own marketplace lists only `agent-hub`) stays in agent-hub's test/companion-contract.test.ts. This repository's marketplace lists this one plugin and nothing else.
   const marketplace = JSON.parse(readFileSync(new URL("../.claude-plugin/marketplace.json", import.meta.url), "utf8"));
   expect(marketplace.plugins.map((plugin: any) => plugin.name)).toEqual(["agent-hub-companion"]);

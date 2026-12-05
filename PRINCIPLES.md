@@ -32,7 +32,7 @@ What the companion promises, what each promise does not say, and the tests that 
 
 # Only the person's own command has effects
 
-- **Means:** a slash command from any origin but `composer` gets text only, with no read, state or pane change: the same text for `/hub`, `/hub refresh`, `/hub console` and `/hub help`, and for `/hub doctor` a fixed note that its live checks run only from the composer.
+- **Means:** a slash command from any origin but `composer` gets text only, with no read, state or pane change: each command's fixed text (for `/hub doctor`, a note that its live checks run only from the composer), without what the composer adds from live state, such as a pane placement reason and its fix.
 - **Does not say:** that a key press in the pane is checked for origin; only the person can press it.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: non-composer answers match composer without any process, state or UI effect

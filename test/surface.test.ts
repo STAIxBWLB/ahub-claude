@@ -72,9 +72,18 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
       // Only an object literal { executable: X, argv: [...] } is a process; a type naming the same fields is not.
       if (!(tokens[k]?.text === "," && tokens[k + 1]?.text === "argv" && tokens[k + 2]?.text === ":" && tokens[k + 3]?.text === "[")) continue;
       for (k += 4; tokens[k] && tokens[k]!.text !== "]"; k++) { const element = argument(k); words.push(element.join(" ")); k += element.length; if (tokens[k]?.text !== ",") break; }
-      // The working directory is part of the entry: the project a read binds to is its cwd as well as its --project.
-      const cwd = tokens[k + 1]?.text === "," && tokens[k + 2]?.text === "cwd" && tokens[k + 3]?.text === ":" ? word(argument(k + 4).join(" ")) : "unset";
-      const process = `process: ${words.map(word).join(" ")} (cwd ${cwd})`, seen = (launches.get(process) ?? 0) + 1;
+      // Every other field of the object (cwd, spreads that may override it) is part of the entry: the project a read
+      // binds to is its cwd as well as its --project.
+      const fields: string[] = [];
+      for (let depth = 0, j = k + 1; j < tokens.length; j++) {
+        const s = tokens[j]!.text;
+        if (depth === 0 && (s === "}" || s === ")" || s === ";")) break;
+        if (s === "(" || s === "[" || s === "{") depth++;
+        if (s === ")" || s === ")C" || s === "]" || s === "}") depth--;
+        fields.push(s);
+      }
+      const rest = fields[0] === "," ? fields.slice(1) : fields;
+      const process = `process: ${words.map(word).join(" ")}${rest.length ? ` { ${pretty(rest.join(" "))} }` : ""}`, seen = (launches.get(process) ?? 0) + 1;
       launches.set(process, seen);
       add(seen === 1 ? process : `${process} (${seen})`, m.index);
     }
@@ -219,10 +228,11 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
     ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"], { }'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (cwd <root>) (2)"],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", "<root>", "status", "--json"], cwd: root, ...LIMITS });', 'process: ahub --project "<root>" status --json (cwd <root>)'],
-    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: "/", ...LIMITS });', "process: ahub --project <root> status --json (cwd /)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json { cwd: root, ...LIMITS } (2)"],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", "<root>", "status", "--json"], cwd: root, ...LIMITS });', 'process: ahub --project "<root>" status --json { cwd: root, ...LIMITS }'],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: "/", ...LIMITS });', "process: ahub --project <root> status --json { cwd: \"/\", ...LIMITS }"],
     ['on("ui.render", { component: "AbovePrompt", }, async ($, e, next) => next(e));', 'hook: ui.render{ component: "AbovePrompt" } (2)'],
+    ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS, ...{ cwd: "/" } });', 'process: ahub --project <root> status --json { cwd: root, ...LIMITS, ...{ cwd: "/" } }'],
     ["await this.ports.run(call);", "read: ports.run (2)"], ["await $.process.run([call.executable, ...[\"a\", \"b\"]], {});", 'launch: [call.executable, ...["a", "b"]], { }'], ["await $.process.run ([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs });", "launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs } (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));

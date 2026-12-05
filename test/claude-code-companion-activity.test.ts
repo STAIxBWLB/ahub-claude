@@ -403,3 +403,23 @@ test("a pane draw that read before a failed clear was committed shows none of th
   release();
   expect((await drawing).join("\n")).not.toContain("hub_send");
 });
+
+test("a result whose outcome cannot be read still passes through unchanged", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  const result = { result: "ok", text: "ok", ref: "r", get isError(): boolean { throw new Error("getter fault"); } };
+  expect(await host.call("hub_send", 1700, () => result)).toBe(result);
+});
+
+test("start never waits on its row write before deciding whether the cached reading is fresh", async () => {
+  elements();
+  for (const activityRows of ["on", "off"]) {
+    const host = await fake({ activityRows });
+    host.holdNextSet(new Promise<void>(() => {}));
+    let settled = false;
+    const start = host.dispatch("session.start", {}).then(() => { settled = true; });
+    for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
+    expect([activityRows, settled]).toEqual([activityRows, true]);
+    await start;
+  }
+});

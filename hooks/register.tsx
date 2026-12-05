@@ -319,7 +319,8 @@ export const register: Register = (on, options) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     controller ??= createController($, selected, settings, signals);
     try { await claimSignals($, settings, signals); } catch { /* Unclaimed signals still work; only reload fencing is lost. */ }
-    try { await claimActivity($, activityQueue, activityOn ? "keep" : "empty"); } catch { /* Optional rows cannot replace the start. */ }
+    // Not awaited: later row changes wait on it, and a slow row write must not age the reading checked below.
+    claimActivity($, activityQueue, activityOn ? "keep" : "empty").catch(() => { /* Optional rows cannot replace the start. */ });
     const { value: held } = await $.state.get(READING);
     if (held === undefined || !freshReading(held, Date.now())) await controller.event("session.start");
     else {
@@ -362,10 +363,10 @@ export const register: Register = (on, options) => {
       if (row) { const id = row, now = Date.now(); changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "interrupted", now)).catch(() => { /* Row faults cannot replace the interruption. */ }); }
       throw error;
     }
-    if (row) {
+    if (row) try {
       const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
       changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
-    }
+    } catch { /* Reading the outcome cannot replace a tool result. */ }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
     }

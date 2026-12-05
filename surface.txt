@@ -21,7 +21,7 @@ hook: turn.complete
 hook: ui.render{ component: "AbovePrompt" }
 hook: ui.render{ component: "Pane", requestId: "agent-hub" }
 hook: ui.render{ component: "ToolUse" }
-launch: [call.executable, ...call.argv]
+launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }
 process: ahub --project <root> status --json
 read: ports.run
 state: compactRows

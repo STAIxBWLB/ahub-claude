@@ -48,7 +48,10 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     };
     const after = (offset: number) => starts.indexOf(offset);
     for (const m of text.matchAll(new RegExp(String.raw`${$} \. process \. run \( `, "g"))) {
-      const launch = `launch: ${pretty(argument(after(m.index + m[0].length)).join(" "))}`, seen = (launches.get(launch) ?? 0) + 1;
+      // The options argument is part of the entry, so a changed cwd or timeout shows too.
+      const first = argument(after(m.index + m[0].length)), next = after(m.index + m[0].length) + first.length;
+      const options = tokens[next]?.text === "," ? argument(next + 1) : [];
+      const launch = `launch: ${pretty([...first, ...options.length ? [",", ...options] : []].join(" "))}`, seen = (launches.get(launch) ?? 0) + 1;
       launches.set(launch, seen);
       add(seen === 1 ? launch : `${launch} (${seen})`, m.index);
     }
@@ -142,7 +145,8 @@ export function forbidden(sources: Map<string, string>): string[] {
       if (t(-1) === "=" && t(1) === "=>") return [];
       // A direct call names its event as a plain string, then writes its matcher (if any) and its handler inline, so a
       // matcher change shows in the ledger: on("event", { ... }, async (...) => ...) or on("event", async (...) => ...).
-      const inline = (k: number) => t(k) === "async" && t(k + 1) === "(";
+      // The handler's first parameter is the host, named $, so every host access in it is read as $.
+      const inline = (k: number) => t(k) === "async" && t(k + 1) === "(" && t(k + 2) === "$" && (t(k + 3) === "," || t(k + 3) === ")");
       return t(1) === "(" && (inline(4) || t(4) === "{") ? [] : [report(token.line, "hook registration not canonical")];
     });
     // A state reference name is used only where it is declared and as the whole first argument of $.state.<member>(.
@@ -170,7 +174,7 @@ export function forbidden(sources: Map<string, string>): string[] {
       const rest = text.slice(m.index + m[0].length), close = rest.indexOf("}"), open = rest.indexOf("{");
       if (open >= 0 && open < close) return [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")];
       // The matcher is the whole argument: its brace is followed by the inline handler, never by more expression.
-      if (!rest.slice(close).startsWith("} , async (")) return [report(tokenAt(tokens, starts, m.index).line, "hook registration not canonical")];
+      if (!/^\} , async \( \$ [,)]/.test(rest.slice(close))) return [report(tokenAt(tokens, starts, m.index).line, "hook registration not canonical")];
       const entries = rest.slice(0, close).trim().split(" , ").filter(Boolean);
       const literal = entries.every(entry => /^[\w$]+ : "[^ ]*"$/.test(entry));
       return literal ? [] : [report(tokenAt(tokens, starts, m.index).line, "hook matcher value not a string")];
@@ -208,9 +212,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ['on ("prompt.compose", handler);', "hook: prompt.compose"],
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
-    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
+    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"], { }'], ['on("tool.call", async () => {});', "hook: tool.call (2)"],
     ['await this.ports.run({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...LIMITS });', "process: ahub --project <root> status --json (2)"],
-    ["await this.ports.run(call);", "read: ports.run (2)"], ["await $.process.run([call.executable, ...[\"a\", \"b\"]], {});", 'launch: [call.executable, ...["a", "b"]]'], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
+    ["await this.ports.run(call);", "read: ports.run (2)"], ["await $.process.run([call.executable, ...[\"a\", \"b\"]], {});", 'launch: [call.executable, ...["a", "b"]], { }'], ["await $.process.run ([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs });", "launch: [call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs } (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
     expect([...sites.keys()].filter(line => !listed.includes(line)), extra).toContain(expected);
@@ -235,7 +239,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const ratio = ({ if: () => 4 }).if() / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ["const weights = { await: 2 }; const ratio = weights.await / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ['await this.ports["run"](call);', "port access not canonical"], ["const r = this.ports.run; await r(call);", "port access not canonical"],
-    ['on("tool.call", { tool: { name: "Bash" } }, async () => {});', "hook matcher not flat"],
+    ['on("tool.call", { tool: { name: "Bash" } }, async ($) => {});', "hook matcher not flat"],
     ['const t = globalThis["setTimeout"];', "global or dynamic access"], ['const t = timers["setTimeout"];', "forbidden name as a string"],
     ['const K = { plugin: "agent-hub-companion", key: "\\reading" };', "escaped name"],
     ['const K = { plugin: "agent-hub-companion", key: "" };', "state reference not canonical"],
@@ -251,15 +255,17 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const v = <Box><Text>x</Text>{setInterval(() => {}, 1)}</Box>;', "setInterval"],
     ["const id = <T,>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const id = <T extends string>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const z = <Q", "unclosed JSX"],
     ["const o = { await: 4 }; const q = o.await! / 2; setTimeout(() => {}, 1);", "setTimeout"],
-    ['const ID = "x"; on("ui.render", { component: "Pane", requestId: ID }, async () => {});', "hook matcher value not a string"],
+    ['const ID = "x"; on("ui.render", { component: "Pane", requestId: ID }, async ($) => {});', "hook matcher value not a string"],
     ['const ws = new WebSocket("ws://x");', "fetch("],
     ["const v = <_Box>x</_Box>; setTimeout(() => {}, 1);", "setTimeout"], ["const w = n </div>; setTimeout(() => {}, 1);", "unclosed JSX"],
-    ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not a string"],
+    ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async ($) => {});', "hook matcher value not a string"],
     ['import { x } from "./../helper.ts";', "import outside hooks/"],
     ["const of = 4; const r = of / (setTimeout(() => {}, 1), 2);", "regex holding code"], ["const r = /$.env/;", "regex holding code"],
     ["if (ok) /setTimeout(x)/.test(s);", "regex holding code"], ["set\\u0054imeout(() => {}, 1);", "escaped identifier"],
     ["const signal = AbortSignal.timeout(1000);", "timer"], ['on("tool.call", ({ tool: "Bash" }), async () => {});', "hook registration not canonical"],
-    ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"]] as const) {
+    ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"],
+    ['on("tool.call", async (host, e, next) => next(e));', "hook registration not canonical"],
+    ['on("ui.render", { component: "X" }, async (host, e) => null);', "hook registration not canonical"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

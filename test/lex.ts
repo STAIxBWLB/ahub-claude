@@ -2,7 +2,7 @@
 // (single quotes rewritten as double), template text becomes one opaque token while its `${...}` code is lexed, and
 // `?.` reads as `.` (or nothing before `[` and `(`). The scans then match token sequences, so spacing, line breaks,
 // comments and string contents cannot hide or fake a form. Not a parser: it reads tokens, not meaning.
-export type Token = { text: string; line: number; string?: string; escaped?: true };
+export type Token = { text: string; line: number; string?: string; escaped?: true; unterminated?: true };
 
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
@@ -32,7 +32,11 @@ export function lex(input: string): Token[] {
       let j = i + 1, value = "", escaped = false;
       while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { escaped = true; if (source[j + 1] === "\n") line++; value += source[j] + source[j + 1]; j += 2; continue; } value += source[j]; j++; }
       // Spaces inside a string are escaped, so the space-joined text has no token boundary inside a string.
-      push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); if (escaped) out.at(-1)!.escaped = true; i = j + 1; continue;
+      push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); if (escaped) out.at(-1)!.escaped = true;
+      // A quote with no closing quote on its line (an apostrophe in JSX text) is marked, and the surface scan refuses it,
+      // so it cannot silently swallow the rest of a line.
+      if (source[j] !== c) out.at(-1)!.unterminated = true;
+      i = j + 1; continue;
     }
     if (c === "`") { i++; template(); continue; }
     if (c === "{") { stack.push("brace"); push("{", line); i++; continue; }
@@ -44,7 +48,8 @@ export function lex(input: string): Token[] {
       const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
       // A keyword right after a dot is a property name (x.await / y), an operand like any other.
       const keyword = REGEX_AFTER.has(prev ?? "") && before !== ".";
-      const regex = !asserted && (prev === undefined || keyword || prev === ")C" || !/^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d|\/R\/)/u.test(prev) || prev === "+" || prev === "-");
+      // A slash right after "<" closes a JSX tag (</Box>), not a regex.
+      const regex = !asserted && prev !== "<" && (prev === undefined || keyword || prev === ")C" || !/^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d|\/R\/)/u.test(prev) || prev === "+" || prev === "-");
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }

@@ -387,5 +387,38 @@
       "board/projects reads",
       "store/settings/log/model calls"
     ]
+  },
+  "r0": {
+    "issue": "STAIxBWLB/ahub-claude#4 R0",
+    "recordedAt": "2026-12-05",
+    "declaredHostTypes": {
+      "version": "2.1.337",
+      "sha256": "a0279e104a0ef737834bb632655aa7c6702f78d0b926fd8c2130702f8ae14cc2",
+      "source": "claude-code.d.ts written by Claude Code 2.1.337 when its plugin-authoring skill loads",
+      "committed": false
+    },
+    "supersedes": "c1.declaredHostTypes and c2.declaredHostTypes (2.1.319) as the declaration the module is checked against; those records stay as history",
+    "typeCheck": {
+      "command": "tsc (TypeScript 5.9) over the 2.1.337 declaration, hooks/register.tsx and types/index.d.ts with the declaration header's compiler options",
+      "result": "0 errors",
+      "kind": "source check, run locally; CI cannot obtain the declaration (no CLI command writes it)"
+    },
+    "apisRechecked": [
+      "Register",
+      "on(session.start|command.run|turn.complete|tool.call|session.end|ui.render)",
+      "CommandRunInput.origin.kind",
+      "AgentLoop.agentId",
+      "$.session.root",
+      "$.fs.stat(path,{resolve})",
+      "$.process.run(argv,{cwd,timeoutMs}) isStdoutTruncated/isStderrTruncated",
+      "$.state.get/set ifVersion",
+      "$.ui.panes/open/close/resolve",
+      "$.command.register",
+      "Pane",
+      "AbovePrompt.hasSurvey",
+      "ToolUse tool/tool_use_id/input/isRunning/isErrored/isInterrupted/isExpanded"
+    ],
+    "ciStaticValidation": "CLAUDE_CODE_VERSION 2.1.337 in .github/workflows/ci.yml",
+    "native": "NOT RUN; no surface, minimum version or install path is qualified by this record"
   }
 }

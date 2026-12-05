@@ -1,6 +1,6 @@
 # Optional Claude Code hub companion
 
-C1-C3 of [#1338](https://github.com/STAIxBWLB/agent-hub/issues/1338), amended 2026-11-09. Support: **fixture_only**. All four native receipts: **NOT RUN**. Minimum supported version: **UNKNOWN**. Declared API provenance is Claude Code 2.1.319, not a supported or minimum-version promise. The separate [C0 contract](host-contract-v1.md) keeps all seven capability questions unproven or unsupported.
+C1-C3 of [#1338](https://github.com/STAIxBWLB/agent-hub/issues/1338), amended 2026-11-09. Support: **fixture_only**. All four native receipts: **NOT RUN**. Minimum supported version: **UNKNOWN**. Declared API provenance is Claude Code 2.1.337 (re-pinned from 2.1.319 in #4 R0; see [COMPATIBILITY.md](COMPATIBILITY.md)), not a supported or minimum-version promise. The separate [C0 contract](host-contract-v1.md) keeps all seven capability questions unproven or unsupported.
 
 # Repository
 
@@ -25,7 +25,7 @@ The displayed states distinguish running, partial, stale (over 60 seconds at ren
 
 Distribution is **manual_session_only** for qualification. This repository lists the plugin in its own marketplace (`.claude-plugin/marketplace.json`), so `/plugin install agent-hub-companion --marketplace STAIxBWLB/ahub-claude` can resolve it, but that install path has **not been qualified**: no receipt covers a persistent installation, and the support matrix records `marketplaceInstallQualified: false`. The person-run procedure below stays the one qualified way to try it. Copy this repository (the whole folder, preserving `.claude-plugin`, hooks and types) to a scratch location outside Claude profiles. Placing that folder does not register an installed plugin. agent-hub's own channel plugin is separate and not part of this repository.
 
-The shipped 2.1.319 declaration kit documents `--plugin-dir <folder>` as a session-only opt-in. The following is a **person-run procedure**, not an instruction for an agent to execute. First prepare an isolated empty HOME/config, a scratch hub project and an absolute executable path; copy no credentials. From that scratch project, use an explicit noncredential environment allowlist, for example:
+The 2.1.337 declaration kit documents `--plugin-dir <folder>` as a session-only opt-in. The following is a **person-run procedure**, not an instruction for an agent to execute. First prepare an isolated empty HOME/config, a scratch hub project and an absolute executable path; copy no credentials. From that scratch project, use an explicit noncredential environment allowlist, for example:
 
 ```sh
 env -i PATH=/usr/bin:/bin HOME=/absolute/scratch/home CLAUDE_CONFIG_DIR=/absolute/scratch/config /absolute/claude --plugin-dir /absolute/scratch/companion

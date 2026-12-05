@@ -43,7 +43,7 @@ function createController($: EngineInterface, selected: { root: string }): Compa
   });
 }
 
-/** Uses declared 2.1.319 host APIs only. Loading is optional and not native-qualified. */
+/** Uses declared 2.1.337 host APIs only (re-pinned from 2.1.319 in #4 R0). Loading is optional and not native-qualified. */
 export const register: Register = on => {
   let controller: CompanionController | undefined;
   const selected = { root: "" };

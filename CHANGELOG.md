@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Re-pinned the declared host types to Claude Code 2.1.337 and CI's static validation to the 2.1.337 CLI; `tsc` over the 2.1.337 declaration reports no error (#4 R0). No behaviour change.
+- Re-copied `contract/companion-cli-v1.json` from ahub 0.52.0: optional `peers.<id>.context` and `peers.<id>.detached` fields added upstream, nothing removed (#8 T1).
+- Added `COMPATIBILITY.md`.
+- Tracked the agent-hub project config (`.agenthub/config.json`, `routing.toml`, `sdlc.toml`); runtime state stays ignored.
+
 ## 0.1.0
 
 - Brought up from `integrations/claude-code/` of STAIxBWLB/agent-hub at commit `16b8251657a2196a472aa3c578450489286637d7` (STAIxBWLB/agent-hub#1387, T3). No behaviour change.

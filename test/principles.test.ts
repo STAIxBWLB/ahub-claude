@@ -14,8 +14,10 @@ export function checks(markdown: string): { section: string; file: string; title
     if (line.startsWith("# ")) { section = line.slice(2); inChecks = false; continue; }
     if (/^- \*\*Checked by:\*\*/.test(line)) { inChecks = true; continue; }
     if (/^- /.test(line)) { inChecks = false; continue; }
-    const m = /^\s+- `(test\/[\w.-]+\.ts)`: (.+)$/.exec(line);
+    const m = /^\s+- `(test\/[\w./-]+\.tsx?)`: (.+)$/.exec(line);
+    // An entry that does not parse is kept as unresolvable, so it fails instead of being skipped.
     if (inChecks && m) out.push({ section, file: m[1]!, title: m[2]! });
+    else if (inChecks && /^\s+- /.test(line)) out.push({ section, file: "(unparsed)", title: line.trim() });
   }
   return out;
 }
@@ -39,6 +41,8 @@ test("a renamed or removed test is caught", () => {
   const entries = checks(markdown), first = entries[0]!;
   expect(missing([first], file => read(file)?.replace(first.title, `${first.title} (renamed)`))).toEqual([`${first.file}: ${first.title}`]);
   expect(missing([{ ...first, file: "test/absent.test.ts" }], read)).toHaveLength(1);
+  const nested = checks("# P\n- **Checked by:**\n  - `test/sub/absent.test.ts`: gone\n  - test/no-backticks.ts: gone");
+  expect(missing(nested, read)).toHaveLength(2);
   const commented = (file: string) => read(file)?.split("\n").map(line => line.includes(first.title) ? `// ${line}` : line).join("\n");
   expect(missing([first], commented)).toEqual([`${first.file}: ${first.title}`]);
 });

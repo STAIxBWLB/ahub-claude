@@ -21,6 +21,7 @@ hook: turn.complete
 hook: ui.render{ component: "AbovePrompt" }
 hook: ui.render{ component: "Pane", requestId: PANE }
 hook: ui.render{ component: "ToolUse" }
+launch: [call.executable, ...call.argv]
 process: ahub --project <root> status --json
 state: compactRows
 state: reading

@@ -15,16 +15,18 @@ function boundedStatus(): string {
 }
 function measure(title: string, budgetMs: number, iterations: number, body: () => unknown | Promise<unknown>, setup?: () => Promise<void>) {
   test(title, async () => {
+    // A case with a setup gets it again before every run, so each timed run starts from the same history.
     await setup?.();
     for (let i = 0; i < iterations; i++) await body(); // warm-up
     const runs: number[] = [];
     for (let run = 0; run < 3; run++) {
+      await setup?.();
       const start = performance.now();
       for (let i = 0; i < iterations; i++) await body();
       runs.push((performance.now() - start) / iterations);
     }
     const figure = Math.max(...runs);
-    console.log(`COST ${title}: ${figure.toFixed(4)} ms`);
+    console.log(`COST ${title}: ${figure.toFixed(4)} ms (budget ${budgetMs} ms)`);
     expect(figure, `${title}: measured ${figure.toFixed(4)} ms. A change of kind, not noise: find the regression, or re-measure with bun test test/cost.test.ts and update the figures and budget in PRINCIPLES.md`).toBeLessThan(budgetMs);
   });
 }

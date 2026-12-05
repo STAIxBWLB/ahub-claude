@@ -18,7 +18,7 @@ const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
  * a conversation before /clear) is refused instead of publishing its stale list. `inherit`: after a reload with rows
  * on, the first change takes the rows over: running rows from the previous copy close as interrupted (their closes
  * belong to that copy, refused from then on), while everything it committed before that change is kept. */
-type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity>; cleared?: boolean; boundary: number };
+type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity>; cleared?: boolean; boundary: number };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
@@ -50,25 +50,28 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
   return run;
 }
 
-/** Start and end of a conversation, in order (a start claim never lands after a clear's). "keep" (start with rows
+/** Start and end of a conversation. Only "empty" and "retire" write, and only the empty list, so claims need no order
+ * among themselves: a claim that settles after a later one leaves the queue to it (`boundary`). "keep" (start with rows
  * on) writes nothing: the first change takes the rows over (`inherit`). "empty" (start with rows off, session end
  * with rows on) stores the empty list, no row, unconditionally: the version moves, so every write a retired copy or
  * conversation still has in flight is refused. "retire" (session end with rows off) writes only over stored rows, so
  * a /clear with rows off has no state effect. Never queued behind a slow change; later changes wait on it. */
 function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
   queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep"; queue.pending = [];
-  queue.cleared = mode === "empty"; queue.boundary++;
-  const run = queue.claiming.then(async () => {
+  queue.cleared = mode === "empty";
+  const boundary = ++queue.boundary;
+  const run = (async () => {
     if (mode === "keep") return;
     if (mode === "retire") {
       const stored = activityOf((await $.state.get(ACTIVITY)).value);
       if (!stored.rows.length && !stored.errors) return;
     }
-    queue.cleared = true;
+    if (boundary === queue.boundary) queue.cleared = true;
     const written = await $.state.set(ACTIVITY, EMPTY);
+    if (boundary !== queue.boundary) return;
     queue.value = EMPTY; queue.version = written.version; queue.cleared = false;
-  });
-  queue.claiming = queue.tail = run.catch(() => { /* The next change reloads. */ });
+  })();
+  queue.tail = run.catch(() => { /* The next change reloads. */ });
   return run;
 }
 
@@ -310,7 +313,7 @@ export const register: Register = (on, options) => {
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
   const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
   let activitySeq = 0;
-  const activityQueue: ActivityQueue = { tail: Promise.resolve(), claiming: Promise.resolve(), epoch: () => uiEpoch, pending: [], boundary: 0 };
+  const activityQueue: ActivityQueue = { tail: Promise.resolve(), epoch: () => uiEpoch, pending: [], boundary: 0 };
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -366,7 +369,11 @@ export const register: Register = (on, options) => {
     if (row) try {
       const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
       changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
-    } catch { /* Reading the outcome cannot replace a tool result. */ }
+    } catch {
+      // An outcome that cannot be read closes as returned, never left running; the result itself passes unchanged.
+      const id = row, now = Date.now();
+      changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "returned", now)).catch(() => { /* Row faults cannot replace a tool result. */ });
+    }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
     }

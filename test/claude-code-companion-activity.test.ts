@@ -409,6 +409,7 @@ test("a result whose outcome cannot be read still passes through unchanged", asy
   const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
   const result = { result: "ok", text: "ok", ref: "r", get isError(): boolean { throw new Error("getter fault"); } };
   expect(await host.call("hub_send", 1700, () => result)).toBe(result);
+  expect(host.activity().rows.map((row: any) => row.state)).toEqual(["returned"]);
 });
 
 test("start never waits on its row write before deciding whether the cached reading is fresh", async () => {
@@ -422,4 +423,16 @@ test("start never waits on its row write before deciding whether the cached read
     expect([activityRows, settled]).toEqual([activityRows, true]);
     await start;
   }
+});
+
+test("a start row write that never settles never holds a later /clear", async () => {
+  elements();
+  const host = await fake({ activityRows: "off" });
+  host.holdNextSet(new Promise<void>(() => {}));
+  await host.dispatch("session.start", {});
+  let ended = false;
+  const clearing = host.dispatch("session.end", { reason: "clear" }).then(() => { ended = true; });
+  for (let tick = 0; tick < 20; tick++) await new Promise(resolve => setTimeout(resolve, 0));
+  expect(ended).toBe(true);
+  await clearing;
 });

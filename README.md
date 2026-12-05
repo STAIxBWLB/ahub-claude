@@ -94,6 +94,6 @@ Set the plugin option `activityRows` to `on` to list this session's own agent-hu
 
 - the tool name (`hub_send`, `hub_task_done`, any other `hub_*` tool by name only);
 - a positive task id (`hub_review`, `hub_task_done`), a requested verdict (`hub_review`) or up to 8 recipient ids (`hub_send`);
-- its state: running, returned, error (the tool reported an error) or interrupted, and a duration.
+- its state: running, returned, error or interrupted, and a duration. Error means the tool reported an error or a hook denied or withheld the call or its result, so it does not by itself mean the operation failed: check the hub before you retry.
 
 Never a message body, title, note, path or tool output. Subagent calls add no row. Consecutive equal finished calls fold into one row marked `+N`; running calls are never pushed out by finished ones and take at most half of the 12 rows; at most 64 running calls are kept (a bound against closes the host never delivers), so a 65th concurrent call drops the oldest running row. A count of error rows stays in the pane header until your next prompt. Rows live only in this session's state and are cleared on `/clear` and session end. Painting on a native surface is not qualified (fixture only).

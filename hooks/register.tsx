@@ -12,24 +12,29 @@ const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
 const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
-/** Compare-and-set on the session-only activity rows; a lost race retries a few times, a fault is the caller's to swallow. */
-async function updateActivity($: EngineInterface, change: (activity: Activity) => Activity): Promise<void> {
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const held = await $.state.get(ACTIVITY);
-    const before = activityOf(held.value), after = change(before);
-    if (after === before) return;
-    const written = await $.state.set(ACTIVITY, after, { ifVersion: held.version });
-    if (!written || written.isSet !== false) return;
-  }
-}
-
-type ActivityQueue = { tail: Promise<void>; epoch(): number };
-/** One update at a time, so parallel calls never lose a row to a CAS race; an update from before a /clear or exit
- * (another epoch) is dropped instead of writing into the next conversation. */
+/** This activation's rows: memory is the authority, loaded from $.state once, because every $.state.get of one
+ * dispatch reads the same moment (a close would not see the open written before it). Each change is written whole. */
+type ActivityQueue = { tail: Promise<void>; epoch(): number; value?: Activity };
+/** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
-  const run = queue.tail.then(() => epoch === queue.epoch() ? updateActivity($, change) : undefined);
+  const run = queue.tail.then(async () => {
+    if (epoch !== queue.epoch()) return;
+    queue.value ??= activityOf((await $.state.get(ACTIVITY)).value);
+    if (epoch !== queue.epoch()) return;
+    const after = change(queue.value);
+    if (after === queue.value) return;
+    queue.value = after;
+    await $.state.set(ACTIVITY, after);
+  });
   queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
   return run;
+}
+
+/** session.end's own path, never queued behind a slow write: it empties memory at once, so no queued change applies
+ * to the retired conversation, and writes the empty list itself. */
+async function resetActivity($: EngineInterface, queue: ActivityQueue): Promise<void> {
+  queue.value = { rows: [], errors: 0 };
+  await $.state.set(ACTIVITY, queue.value);
 }
 
 /** With activityRows off, rows an earlier activation stored (before a reload or /clear) are emptied, never shown later. */
@@ -343,7 +348,7 @@ export const register: Register = (on, options) => {
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
-      if (activityOn) await changeActivity($, activityQueue, uiEpoch, () => ({ rows: [], errors: 0 }));
+      if (activityOn) await resetActivity($, activityQueue);
       else await retireActivity($);
     } catch { /* Optional rows cannot replace the session end, nor the compact cleanup below. */ }
     try {

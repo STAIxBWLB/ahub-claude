@@ -45,7 +45,14 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   };
   async function dispatch(name: string, event: any, core: (e: any) => any = e => e): Promise<any> {
     const sel = hooks.filter(h => h.name === name && (!h.matcher || Object.entries(h.matcher).every(([k, v]) => event[k] === v)));
-    const run = (i: number, v: any): any => i === sel.length ? core(v) : sel[i]!.handler(host, v, n => run(i + 1, n));
+    // As the host: every state.get of one dispatch reads the moment the dispatch began, whatever is written meanwhile.
+    const moment = new Map([...state].map(([k, v]) => [k, structuredClone(v)]));
+    const view = { ...host, state: { ...host.state, get: async (ref: any) => {
+      if (ref.key === "activity") await activityGate;
+      if (failState && ref.key === "activity") throw new Error("state fault");
+      const f = moment.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 };
+    } } };
+    const run = (i: number, v: any): any => i === sel.length ? core(v) : sel[i]!.handler(view, v, n => run(i + 1, n));
     return run(0, event);
   }
   // Row writes are not awaited by the hook: settle them before a test reads the rows, as a later event would.
@@ -216,4 +223,24 @@ test("a tool result and its refresh never wait on a row write", async () => {
   host.holdActivity(new Promise<void>(() => {}));
   const result = { result: "ok", text: "ok", ref: "r" };
   expect(await host.dispatch("tool.call", { tool: P + "hub_send", tool_use_id: "toolu_400", to: ["codex"] }, () => result)).toBe(result);
+});
+
+test("a call's close sees its own open although every read of the dispatch is one moment", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  await host.call("hub_send", 500, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activity().rows.map((row: any) => row.state)).toEqual(["returned"]);
+});
+
+test("session end clears rows on its own path, not behind a write that never settles", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  host.state.set("agent-hub-companion.activity", { value: { rows: [{ tool: "hub_send", id: "old", state: "returned", startedAt: 1, endedAt: 2 }], errors: 1 }, version: 1 });
+  host.state.set("agent-hub-companion.compactRows", { value: { expandedIds: ["toolu_1"] }, version: 1 });
+  // The first row change hangs on its read, and the queue behind it with it.
+  host.holdActivity(new Promise<void>(() => {}));
+  await host.call("hub_send", 600);
+  await host.dispatch("session.end", { reason: "clear" });
+  expect(host.activity()).toEqual({ rows: [], errors: 0 });
+  expect(host.state.get("agent-hub-companion.compactRows")?.value).toEqual({ expandedIds: [] });
 });

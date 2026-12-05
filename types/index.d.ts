@@ -11,7 +11,7 @@ export type AgentHubCompanionReading = {
 };
 /** This session's own hub calls (#9): closed metadata only, never a body, note, path or output. */
 export type AgentHubCompanionActivity = {
-  rows: { id: string; tool: string; task?: number; verdict?: "approved" | "changes_requested"; to?: string[]; state: "running" | "returned" | "error" | "interrupted"; startedAt: number; endedAt?: number; folded?: number }[];
+  rows: { id: string; tool: string; task?: number; verdict?: "approved" | "changes_requested"; to?: string[]; toUnlisted?: true; state: "running" | "returned" | "error" | "interrupted"; startedAt: number; endedAt?: number; folded?: number }[];
   errors: number;
 };
 declare module "claude-code" {

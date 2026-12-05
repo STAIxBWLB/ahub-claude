@@ -44,3 +44,12 @@ export function notificationText(key: string): string {
   if (key.startsWith("budget:")) return "A peer is paused for budget. Run /hub console.";
   return "A permission request awaits you. Run /hub console.";
 }
+
+export function knownAbsent(reading: Reading, key: string, now: number): boolean {
+  if (key === "permission") return reading.permissionAbsent === true || (reading.permission?.until ?? Infinity) <= now;
+  if (!reading.peers) return false;
+  const [kind, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+  const peer = reading.peers.find(row => row.id === id);
+  if (!peer) return true;
+  return kind === "held" ? peer.needsReview === 0 : peer.budgetPaused === false;
+}

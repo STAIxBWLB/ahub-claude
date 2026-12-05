@@ -3,11 +3,12 @@ import { attentionFacts, attentionLines } from "./attention.ts";
 import { compactHubToolRow, compactIds, toggledCompactIds } from "./compact.tsx";
 import { CompanionController, commandText } from "./controller.ts";
 import { HELP } from "./doctor.ts";
-import { diffAttention, freshReading, notificationText, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
+import { diffAttention, freshReading, knownAbsent, notificationText, signalSettings, statusSummary, type SignalSettings } from "./signals.ts";
 import { CompanionError, LIMITS, paneRows, type Reading } from "./status.ts";
 
 const PANE = "agent-hub";
 const READING = { plugin: "agent-hub-companion", key: "reading" } as const;
+const SIGNALS = { plugin: "agent-hub-companion", key: "signals" } as const;
 const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 
 async function realRoot($: EngineInterface) {
@@ -26,39 +27,82 @@ function selectedExecutable(path: string): string {
 }
 
 type SessionSignals = {
-  notified: Set<string>;
-  displayedStatus?: string;
   epoch(): number;
   active(): boolean;
+  busy: boolean;
 };
+type SentSignals = { notified: string[]; showingStatus: boolean };
 
-async function setStatus($: EngineInterface, settings: SignalSettings, signals: SessionSignals, text: string | undefined): Promise<void> {
-  if (settings.statusLine === "summary") {
-    signals.displayedStatus = text;
-    try { await $.ui.status(text); } catch { /* A surface may lack the optional signal. */ }
-  }
+async function readSignals($: EngineInterface): Promise<SentSignals> {
+  const { value } = await $.state.get(SIGNALS);
+  return { notified: value?.notified ? [...value.notified] : [], showingStatus: value?.showingStatus === true };
 }
 
-async function publishSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals, reading: Reading, root: string, epoch: number): Promise<void> {
+async function reconcileSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals, reading: Reading, root: string, epoch: number, publish: boolean): Promise<void> {
   const live = () => signals.active() && signals.epoch() === epoch;
-  if (!live()) return;
-  const now = Date.now();
-  await setStatus($, settings, signals, statusSummary(reading, now));
-  if (settings.notify !== "attention" || !freshReading(reading, now) || !live()) return;
-  const { raised, cleared } = diffAttention(signals.notified, attentionFacts(reading, root, now));
-  for (const key of cleared) {
+  if (signals.busy || !live()) return;
+  signals.busy = true;
+  try {
+    const saved = await readSignals($);
     if (!live()) return;
-    try { await $.ui.cancelNotify(key); if (live()) signals.notified.delete(key); } catch { /* Retry on a later fresh reading. */ }
-  }
-  for (const [key] of raised) {
-    if (!live()) return;
+    const now = Date.now();
+    const fresh = freshReading(reading, now);
+    const text = settings.statusLine === "summary" && publish ? statusSummary(reading, now) : undefined;
+    if (text !== undefined || saved.showingStatus && (settings.statusLine === "off" || !fresh)) {
+      try {
+        await $.ui.status(text);
+        if (!live()) {
+          if (text !== undefined) await $.ui.status(undefined);
+          return;
+        }
+        saved.showingStatus = text !== undefined;
+        await $.state.set(SIGNALS, saved);
+      } catch { /* Retry on a later event. */ }
+    }
+    const wanted = fresh && publish && settings.notify === "attention" ? attentionFacts(reading, root, now) : new Map<string, string>();
+    const { raised, cleared } = diffAttention(new Set(saved.notified), wanted);
+    for (const key of cleared) {
+      if (!live()) return;
+      if (settings.notify !== "off" && !(fresh && publish && knownAbsent(reading, key, now))) continue;
+      try {
+        const result = await $.ui.cancelNotify(key);
+        if (!live()) return;
+        if (result?.isSent) {
+          saved.notified = saved.notified.filter(sent => sent !== key);
+          await $.state.set(SIGNALS, saved);
+        }
+      } catch { /* Retry on a later event. */ }
+    }
+    for (const [key] of raised) {
+      if (!live()) return;
+      try {
+        const result = await $.ui.notify(notificationText(key), { title: "agent-hub", key });
+        if (!result?.isSent) continue;
+        if (!live()) {
+          await $.ui.cancelNotify(key);
+          return;
+        }
+        saved.notified.push(key);
+        await $.state.set(SIGNALS, saved);
+      } catch { /* Retry on a later fresh reading. */ }
+    }
+  } finally { signals.busy = false; }
+}
+
+async function clearSignals($: EngineInterface): Promise<void> {
+  const saved = await readSignals($);
+  const remaining: string[] = [];
+  for (const key of saved.notified) {
     try {
-      const result = await $.ui.notify(notificationText(key), { title: "agent-hub", key });
-      if (!result?.isSent) continue;
-      if (live()) signals.notified.add(key);
-      else await $.ui.cancelNotify(key);
-    } catch { /* Retry on a later fresh reading. */ }
+      const result = await $.ui.cancelNotify(key);
+      if (!result?.isSent) remaining.push(key);
+    } catch { remaining.push(key); }
   }
+  const hadStatus = saved.showingStatus;
+  if (hadStatus) {
+    try { await $.ui.status(undefined); saved.showingStatus = false; } catch { /* Try again if the session continues. */ }
+  }
+  if (saved.notified.length || hadStatus) await $.state.set(SIGNALS, { notified: remaining, showingStatus: saved.showingStatus });
 }
 
 function createController($: EngineInterface, selected: { root: string; placement?: string }, settings: SignalSettings, signals: SessionSignals): CompanionController {
@@ -76,7 +120,7 @@ function createController($: EngineInterface, selected: { root: string; placemen
       const started = Date.now();
       const result = await $.process.run([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }).catch((error: unknown) => {
         if (Date.now() - started >= LIMITS.timeoutMs) throw new CompanionError("timeout");
-        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") throw new CompanionError("missing_cli");
+        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") throw new CompanionError(settings.ahubPath ? "missing_path" : "missing_cli");
         throw new CompanionError("unknown");
       });
       if (result.isStdoutTruncated || result.isStderrTruncated) throw new CompanionError("oversized");
@@ -86,7 +130,7 @@ function createController($: EngineInterface, selected: { root: string; placemen
     publish: async (reading: Reading) => {
       const epoch = signals.epoch();
       await $.state.set(READING, reading);
-      await publishSignals($, settings, signals, reading, selected.root, epoch);
+      try { await reconcileSignals($, settings, signals, reading, selected.root, epoch, true); } catch { /* Optional signals cannot invalidate the reading. */ }
     },
     toggle: async () => {
       // A pane waiting undrawn (isPlaced false) is retried, not closed: the person's open is what seats it.
@@ -123,7 +167,7 @@ export const register: Register = (on, options) => {
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
-  const signals: SessionSignals = { notified: new Set(), epoch: () => uiEpoch, active: () => uiActive };
+  const signals: SessionSignals = { busy: false, epoch: () => uiEpoch, active: () => uiActive };
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     await (controller ??= createController($, selected, settings, signals)).event("session.start");
@@ -152,11 +196,7 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
-    for (const key of signals.notified) {
-      try { await $.ui.cancelNotify(key); } catch { /* Continue clearing this session's other keys. */ }
-    }
-    signals.notified.clear();
-    await setStatus($, settings, signals, undefined);
+    try { await clearSignals($); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
@@ -165,13 +205,12 @@ export const register: Register = (on, options) => {
   });
   on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
     if (!uiActive || !["terminal", "desktop"].includes(e.surface)) return next(e);
-    if (e.props.hasSurvey !== false && settings.statusLine !== "summary") return next(e);
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
     if (!uiActive || epoch !== uiEpoch) return next(e);
     const reading = value ?? { state: "unknown" };
     const now = Date.now();
-    if (signals.displayedStatus !== undefined && !freshReading(reading, now)) await setStatus($, settings, signals, undefined);
+    try { await reconcileSignals($, settings, signals, reading, selected.root, epoch, false); } catch { /* Optional signals cannot replace the band. */ }
     if (!uiActive || epoch !== uiEpoch || e.props.hasSurvey !== false) return next(e);
     const rows = attentionLines(reading, selected.root, now);
     if (!rows.length) return next(e);

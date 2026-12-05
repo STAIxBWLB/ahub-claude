@@ -29,5 +29,6 @@ process: <executable> --project <root> status --json { cwd: root, ...LIMITS }
 read: ports.run
 state: compactRows
 state: reading
+state: signals
 store: none
 timer: none

@@ -22,7 +22,7 @@ test("settings default to off and summaries require fresh readings", () => {
   expect(statusSummary({ ...reading, peers: undefined, tasks: undefined }, 100)).toContain("?/? peers");
 });
 
-test("notification edges reuse the attention band facts and their exact command", () => {
+test("notification edges reuse proven facts while the band retains its exact command", () => {
   const current = attentionFacts(reading, root, 100);
   expect([...current.keys()]).toEqual(["held:codex", "budget:codex", "permission"]);
   expect(attentionLines(reading, root, 100).every(text => text.endsWith(`Terminal: ahub --project '${root}' console`))).toBe(true);
@@ -30,15 +30,20 @@ test("notification edges reuse the attention band facts and their exact command"
   expect(diffAttention(new Set(current.keys()), attentionFacts(reading, root, 500)).cleared).toEqual(["permission"]);
 });
 
-function fixture(options: Record<string, string>, send: () => boolean | Promise<boolean> = () => true) {
+function fixture(options: Record<string, string>, send: () => boolean | Promise<boolean> = () => true, cancel: () => boolean = () => true) {
   type Handler = (host: any, event: any, next: (event: any) => any) => any;
   const hooks = new Map<string, Handler>();
-  register(((name: string, matcher: any, handler?: Handler) => {
-    hooks.set(matcher?.component ?? name, handler ?? matcher);
-  }) as Parameters<typeof register>[0], options);
+  function reload(nextOptions: Record<string, string>) {
+    hooks.clear();
+    register(((name: string, matcher: any, handler?: Handler) => {
+      hooks.set(matcher?.component ?? name, handler ?? matcher);
+    }) as Parameters<typeof register>[0], nextOptions);
+  }
+  reload(options);
   const argv: string[][] = [], statuses: (string | undefined)[] = [], raised: string[] = [], cleared: string[] = [];
   const messages: string[] = [];
-  let value: Reading | undefined;
+  const values = new Map<string, unknown>();
+  let processError: Error | undefined;
   let payload: unknown = { cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "idle", attached: true, needsReview: 1 } }, tasks: { in_review: 1 } };
   const host = {
     command: { register: async () => {} },
@@ -46,22 +51,25 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
     fs: { stat: async () => ({ kind: "dir", realPath: root }) },
     process: { run: async (args: string[]) => {
       argv.push(args);
+      if (processError) throw processError;
       return { stdout: JSON.stringify(payload), stderr: "", exitCode: 0 };
     } },
-    state: { get: async () => ({ value }), set: async (_ref: unknown, next: Reading) => { value = next; } },
+    state: { get: async ({ key }: { key: string }) => ({ value: structuredClone(values.get(key)) }), set: async ({ key }: { key: string }, next: unknown) => { values.set(key, structuredClone(next)); } },
     ui: {
       panes: async () => [{ id: "agent-hub", isPlaced: false }],
       status: async (text: string | undefined) => { statuses.push(text); },
       notify: async (text: string, { key }: { key: string }) => { raised.push(key); messages.push(text); return { isSent: await send() }; },
-      cancelNotify: async (key: string) => { cleared.push(key); },
+      cancelNotify: async (key: string) => { cleared.push(key); return { isSent: cancel() }; },
     },
   };
   return {
     invoke: (name: string, event: unknown = {}) => hooks.get(name)!(host, event, () => undefined),
     argv, statuses, raised, cleared, messages,
-    reading: () => value,
+    reload,
+    failProcess: (error: Error) => { processError = error; },
+    reading: () => values.get("reading") as Reading | undefined,
     replace: (next: unknown) => { payload = next; },
-    age: () => { if (value?.fetchedAt !== undefined) value.fetchedAt -= 61000; },
+    age: () => { const value = values.get("reading") as Reading | undefined; if (value?.fetchedAt !== undefined) value.fetchedAt -= 61000; },
   };
 }
 
@@ -159,4 +167,56 @@ test("an unsent notification is retried on the next fresh reading", async () => 
     await host.invoke("turn.complete");
     expect(host.raised).toHaveLength(2);
   } finally { Date.now = originalNow; }
+});
+
+test("configuration reload retains sent signals and turning both settings off clears them", async () => {
+  const host = fixture(enabled);
+  await host.invoke("session.start");
+  host.reload(enabled);
+  await host.invoke("session.start");
+  expect(host.raised).toEqual(["held:codex"]);
+  host.reload({});
+  const before = host.argv.length;
+  await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: true } });
+  expect(host.statuses.at(-1)).toBeUndefined();
+  expect(host.cleared).toEqual(["held:codex"]);
+  expect(host.argv).toHaveLength(before);
+  await host.invoke("session.start");
+  expect(host.cleared).toEqual(["held:codex"]);
+});
+
+test("partial evidence preserves sent keys and a refused cancellation is retried", async () => {
+  const clock = Date.now;
+  let now = 100000, cancellations = 0;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => true, () => ++cancellations !== 1);
+    const base = { cwd: root, projectId: "fixture", version: "0.52.0", tasks: {} };
+    host.replace({ ...base, peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, needs: { first: { kind: "approval", level: "act", until: now + 10000 } } });
+    await host.invoke("session.start");
+    expect(host.raised).toEqual(["held:codex", "budget:codex", "permission"]);
+    for (const partial of [{ ...base }, { ...base, peers: { codex: { state: "paused" } }, needs: { first: { kind: "approval", level: "act" } } }]) {
+      host.replace(partial);
+      now += 1000;
+      await host.invoke("turn.complete");
+      expect(host.cleared).toEqual([]);
+    }
+    host.replace({ ...base, peers: { codex: { state: "idle", needsReview: 0 } }, needs: {} });
+    now += 1000;
+    await host.invoke("turn.complete");
+    expect(host.cleared).toEqual(["held:codex", "budget:codex", "permission"]);
+    now += 1000;
+    await host.invoke("turn.complete");
+    expect(host.cleared).toEqual(["held:codex", "budget:codex", "permission", "held:codex"]);
+  } finally { Date.now = clock; }
+});
+
+test("doctor points a missing configured executable back to ahubPath", async () => {
+  const host = fixture(enabled);
+  host.failProcess(Object.assign(new Error("executable not found"), { code: "ENOENT" }));
+  const { text } = await host.invoke("command.run", { args: "doctor", origin: { kind: "composer" } });
+  expect(host.reading()?.state).toBe("missing_path");
+  expect(text).toContain("The ahubPath setting points to no executable.");
+  expect(text).toContain("Correct ahubPath in the plugin configuration or clear it to use PATH.");
+  expect(text).not.toContain(enabled.ahubPath);
 });

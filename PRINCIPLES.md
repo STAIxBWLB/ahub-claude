@@ -42,13 +42,14 @@ What the companion promises, what each promise does not say, and the tests that 
 
 # Nothing outlives the session
 
-- **Means:** the last projection and the expanded tool-row ids live in per-session `$.state` only. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. On `/clear` and exit, the companion clears its opted-in status summary and requests cancellation of its sent notifications. Nothing goes to `$.store` or settings.
+- **Means:** the last projection, expanded tool-row IDs, sent notification keys and status visibility flag live in per-session `$.state`. Settings reloads retain the signal bookkeeping so the companion can clear disabled signals and avoid repeating unchanged notifications. `/clear` and exit empty the expanded ids and fence any read in flight; the last projection stays until the next read replaces it and goes with the session. On `/clear` and exit, the companion clears its opted-in status summary and requests cancellation of its sent notifications. Nothing goes to `$.store` or settings.
 - **Does not say:** that the host forgets a pane's placement, that the help transcript is erased, or that cancellation can retract a notification already forwarded by the person's notification channel.
 - **Checked by:**
   - `test/claude-code-companion-model-input.test.ts`: clear and real exit clear preseeded compact IDs without a press or prior render
   - `test/claude-code-companion-status.test.ts`: declared registration on a fake host: pane, pass-through events, no hidden persistence or non-composer effects
   - `test/claude-code-companion-signals.test.ts`: notification text has no project folder and clear or exit cancels sent keys
   - `test/claude-code-companion-signals.test.ts`: a notification sent during session exit is cancelled when the send completes
+  - `test/claude-code-companion-signals.test.ts`: configuration reload retains sent signals and turning both settings off clears them
   - `test/surface.test.ts`: surface.txt lists exactly the hooks, $ calls, state keys and processes the module uses
 
 # A display fault never reaches a tool result or a turn

@@ -32,80 +32,96 @@ type SessionSignals = {
   active(): boolean;
   /** This activation's bookkeeping, the authority while it runs; $.state only carries it across a settings reload. */
   sent?: SentSignals;
-  /** Publish reconciles run one after another, so none is dropped while another is in flight. */
-  queue: Promise<void>;
-  /** The bookkeeping changed since it was last written (a render retired something, or a write was refused). */
-  dirty?: boolean;
+  /** The bookkeeping as last written to $.state. */
+  saved?: string;
+  /** Bumped by each publish and by session end, so an older reconcile stops issuing effects. A render never bumps it. */
+  generation: number;
+  /** Keys whose notify has not settled: never raised twice, never cancelled before it is out. */
+  sending: Set<string>;
 };
+
+const record = (sent: SentSignals) => JSON.stringify({ notified: sent.notified, showingStatus: sent.showingStatus });
 
 async function sentSignals($: EngineInterface, signals: SessionSignals): Promise<SentSignals> {
   if (signals.sent) return signals.sent;
   const { value } = await $.state.get(SIGNALS);
   // Checked again after the read: a concurrent caller may have loaded and changed it meanwhile.
-  return signals.sent ??= { notified: value?.notified ? [...value.notified] : [], showingStatus: value?.showingStatus === true };
+  if (!signals.sent) {
+    signals.sent = { notified: value?.notified ? [...value.notified] : [], showingStatus: value?.showingStatus === true };
+    signals.saved = record(signals.sent);
+  }
+  return signals.sent;
 }
 
-/** Best effort, and only when changed: a refused write leaves memory the authority and dirty, so the next non-render
- * event writes again. Never from ui.render. */
-async function persistSignals($: EngineInterface, signals: SessionSignals, sent: SentSignals, before: string): Promise<void> {
-  if (!signals.dirty && JSON.stringify(sent) === before) return;
-  try { await $.state.set(SIGNALS, { notified: [...sent.notified], showingStatus: sent.showingStatus }); signals.dirty = false; } catch { signals.dirty = true; }
+/** Best effort, and only when changed: a refused write leaves memory the authority, and the next event writes again.
+ * Never from ui.render, where the host refuses it. */
+async function persistSignals($: EngineInterface, signals: SessionSignals): Promise<void> {
+  const next = signals.sent && record(signals.sent);
+  if (!next || next === signals.saved) return;
+  try { await $.state.set(SIGNALS, JSON.parse(next)); signals.saved = next; } catch { /* Written by the next event. */ }
 }
 
 async function reconcileSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals, reading: Reading, root: string, epoch: number): Promise<void> {
+  const generation = ++signals.generation;
   const live = () => signals.active() && signals.epoch() === epoch;
-  if (!live()) return;
-  const sent = await sentSignals($, signals), before = JSON.stringify(sent);
-  if (!live()) return;
+  const current = () => live() && signals.generation === generation;
+  const sent = await sentSignals($, signals);
+  if (!current()) return;
   const now = Date.now(), fresh = freshReading(reading, now);
-  try {
-    const text = settings.statusLine === "summary" ? statusSummary(reading, now) : undefined;
-    if (text !== undefined || sent.showingStatus) {
-      try {
-        await $.ui.status(text);
-        sent.showingStatus = text !== undefined;
-        if (!live() && text !== undefined) { await $.ui.status(undefined); sent.showingStatus = false; return; }
-      } catch { /* Retried by a later event. */ }
-    }
-    const wanted = fresh && settings.notify === "attention" ? attentionFacts(reading, root, now) : new Map<string, string>();
-    const { raised, cleared } = diffAttention(new Set(sent.notified), wanted);
-    for (const key of cleared) {
-      if (!live()) return;
-      // With notify on, only a fresh reading that proves the fact gone cancels; unknown data keeps the notification.
-      if (settings.notify !== "off" && !(fresh && knownAbsent(reading, key, now))) continue;
-      try {
-        // isSent false means no host holds it (a terminal): nothing to take back, and the fact may rise again.
-        await $.ui.cancelNotify(key);
-        sent.notified = sent.notified.filter(other => other !== key);
-      } catch { /* Kept, so a later event retries the cancellation. */ }
-    }
-    for (const [key] of raised) {
-      if (!live()) return;
-      try {
-        if (!(await $.ui.notify(notificationText(key), { title: "agent-hub", key }))?.isSent) continue;
-        if (!live()) { await $.ui.cancelNotify(key); return; }
-        sent.notified.push(key);
-      } catch { /* Not sent: a later fresh reading raises it again. */ }
-    }
-  } finally {
-    if (live()) await persistSignals($, signals, sent, before);
+  const text = settings.statusLine === "summary" ? statusSummary(reading, now) : undefined;
+  if (text !== undefined || sent.showingStatus) {
+    // Marked before the call: a lost race errs toward a later clear, which is harmless.
+    if (text !== undefined) sent.showingStatus = true;
+    try {
+      await $.ui.status(text);
+      if (text === undefined && current()) sent.showingStatus = false;
+      if (text !== undefined && !live()) await $.ui.status(undefined);
+    } catch { /* Retried by a later event. */ }
   }
+  const wanted = fresh && settings.notify === "attention" ? attentionFacts(reading, root, now) : new Map<string, string>();
+  const { raised, cleared } = diffAttention(new Set(sent.notified), wanted);
+  for (const key of cleared) {
+    if (!current()) break;
+    // With notify on, only a fresh reading that proves the fact gone cancels; unknown data keeps the notification.
+    if (settings.notify !== "off" && !(fresh && knownAbsent(reading, key, now))) continue;
+    try {
+      // isSent false means no host holds it (a terminal): nothing to take back, and the fact may rise again.
+      await $.ui.cancelNotify(key);
+      sent.notified = sent.notified.filter(other => other !== key);
+    } catch { /* Kept, so a later event retries the cancellation. */ }
+  }
+  for (const [key] of raised) {
+    if (!current()) break;
+    if (signals.sending.has(key)) continue;
+    signals.sending.add(key);
+    try {
+      // Recorded even when superseded: the notification is out either way.
+      if ((await $.ui.notify(notificationText(key), { title: "agent-hub", key }))?.isSent) {
+        if (live()) sent.notified.push(key); else await $.ui.cancelNotify(key);
+      }
+    } catch { /* Not sent: a later fresh reading raises it again. */ } finally { signals.sending.delete(key); }
+  }
+  if (live()) await persistSignals($, signals);
 }
 
-/** ui.render may not write $.state: retire a stale or disabled status line and disabled notifications in memory only. */
+/** ui.render may not write $.state: retire a stale or disabled status line and disabled notifications in memory only.
+ * A publish since the render began owns the status line and the keys, and the render stands aside. */
 async function retireSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals, reading: Reading): Promise<void> {
+  const generation = signals.generation, current = () => signals.generation === generation;
   const sent = await sentSignals($, signals);
-  if (sent.showingStatus && !(settings.statusLine === "summary" && freshReading(reading, Date.now()))) {
-    try { await $.ui.status(undefined); sent.showingStatus = false; signals.dirty = true; } catch { /* Retried by a later event. */ }
+  if (current() && sent.showingStatus && !(settings.statusLine === "summary" && freshReading(reading, Date.now()))) {
+    try { await $.ui.status(undefined); if (current()) sent.showingStatus = false; } catch { /* Retried by a later event. */ }
   }
   if (settings.notify !== "off") return;
   for (const key of [...sent.notified]) {
-    try { await $.ui.cancelNotify(key); sent.notified = sent.notified.filter(other => other !== key); signals.dirty = true; } catch { /* Retried by a later event. */ }
+    if (!current()) return;
+    try { await $.ui.cancelNotify(key); sent.notified = sent.notified.filter(other => other !== key); } catch { /* Retried by a later event. */ }
   }
 }
 
 async function clearSignals($: EngineInterface, signals: SessionSignals): Promise<void> {
-  const sent = await sentSignals($, signals), before = JSON.stringify(sent);
+  signals.generation++;
+  const sent = await sentSignals($, signals);
   const remaining: string[] = [];
   for (const key of sent.notified) {
     try { await $.ui.cancelNotify(key); } catch { remaining.push(key); }
@@ -114,7 +130,7 @@ async function clearSignals($: EngineInterface, signals: SessionSignals): Promis
   if (sent.showingStatus) {
     try { await $.ui.status(undefined); sent.showingStatus = false; } catch { /* Try again if the session continues. */ }
   }
-  await persistSignals($, signals, sent, before);
+  await persistSignals($, signals);
 }
 
 function createController($: EngineInterface, selected: { root: string; placement?: string }, settings: SignalSettings, signals: SessionSignals): CompanionController {
@@ -142,9 +158,8 @@ function createController($: EngineInterface, selected: { root: string; placemen
     publish: async (reading: Reading) => {
       const epoch = signals.epoch();
       await $.state.set(READING, reading);
-      const run = signals.queue.then(() => reconcileSignals($, settings, signals, reading, selected.root, epoch));
       // Not awaited: a notification channel that never settles must not hold a turn or tool result open.
-      signals.queue = run.catch(() => { /* Optional signals cannot invalidate the reading. */ });
+      reconcileSignals($, settings, signals, reading, selected.root, epoch).catch(() => { /* Optional signals cannot invalidate the reading. */ });
     },
     toggle: async () => {
       // A pane waiting undrawn (isPlaced false) is retried, not closed: the person's open is what seats it.
@@ -181,7 +196,7 @@ export const register: Register = (on, options) => {
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
-  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, queue: Promise.resolve() };
+  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, generation: 0, sending: new Set() };
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
     await (controller ??= createController($, selected, settings, signals)).event("session.start");

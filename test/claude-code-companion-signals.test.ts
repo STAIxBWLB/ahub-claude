@@ -316,3 +316,41 @@ test("a publish while the band retires a status line is reconciled, not dropped"
     expect(host.raised).toEqual(["held:codex", "budget:codex"]);
   } finally { Date.now = originalNow; }
 });
+
+test("a stale clear from the band never removes a fresher summary", async () => {
+  const originalNow = Date.now;
+  let now = 100000, release!: () => void;
+  try {
+    Date.now = () => now;
+    const host = fixture({ statusLine: "summary" });
+    await host.invoke("session.start"); await host.settle();
+    host.age();
+    host.holdStatus(new Promise<void>(resolve => { release = resolve; }));
+    const band = host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: false } });
+    await host.settle();
+    host.holdStatus(undefined);
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    release(); await band; await host.settle();
+    expect(host.statuses.at(-1)).toContain("peers");
+    // Still known as shown: the next stale band clears it.
+    host.age();
+    await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: false } });
+    expect(host.statuses.at(-1)).toBeUndefined();
+  } finally { Date.now = originalNow; }
+});
+
+test("a notification that never settles does not stop later status lines or notifications", async () => {
+  const originalNow = Date.now;
+  let now = 100000, sends = 0;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => ++sends === 1 ? new Promise<boolean>(() => {}) : true);
+    await host.invoke("session.start"); await host.settle();
+    host.replace({ cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 3 } }, tasks: {} });
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.raised).toEqual(["held:codex", "budget:codex"]);
+    expect(host.statuses.at(-1)).toContain("3 held");
+  } finally { Date.now = originalNow; }
+});

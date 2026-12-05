@@ -26,7 +26,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
   const out = new Map<string, string>([["env: none", "-"], ["store: none", "-"], ["timer: none", "-"]]);
   const launches = new Map<string, number>();
   for (const [name, source] of sources) {
-    const tokens = lex(source), { text, starts } = joined(tokens);
+    const tokens = lex(source, name.endsWith(".tsx")), { text, starts } = joined(tokens);
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     // A second registration of the same event and matcher is counted, like a second launch.
     for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
@@ -64,6 +64,13 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
       launches.set(port, seen);
       add(seen === 1 ? port : `${port} (${seen})`, m.index);
     }
+    const braces: number[] = [];
+    const enclosingBrace = tokens.map(({ text }, i) => {
+      const containing = braces.at(-1);
+      if (text === "{") braces.push(i);
+      else if (text === "}") braces.pop();
+      return containing;
+    });
     for (const m of text.matchAll(/(?<![^ ])executable : /g)) {
       // A plain literal prints bare, any other literal quoted, and an expression as <expression>, so they never look alike.
       const word = (token: string) => /^"[\w./:=@+-]*"$/.test(token) ? JSON.parse(token) as string : /^"[^ ]*"$/.test(token) ? token : `<${pretty(token)}>`;
@@ -83,8 +90,13 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
         if (s === ")" || s === ")C" || s === "]" || s === "}") depth--;
         fields.push(s);
       }
+      const executableIndex = after(m.index);
+      const objectStart = enclosingBrace[executableIndex];
+      const before = objectStart === undefined ? [] : tokens.slice(objectStart + 1, executableIndex).map(token => token.text);
+      if (before.at(-1) === ",") before.pop();
+      const prefix = before.length ? ` { before executable: ${pretty(before.join(" "))} }` : "";
       const rest = fields[0] === "," ? fields.slice(1) : fields;
-      const process = `process: ${words.map(word).join(" ")}${rest.length ? ` { ${pretty(rest.join(" "))} }` : ""}`, seen = (launches.get(process) ?? 0) + 1;
+      const process = `process: ${words.map(word).join(" ")}${prefix}${rest.length ? ` { ${pretty(rest.join(" "))} }` : ""}`, seen = (launches.get(process) ?? 0) + 1;
       launches.set(process, seen);
       add(seen === 1 ? process : `${process} (${seen})`, m.index);
     }
@@ -109,18 +121,31 @@ export function forbidden(sources: Map<string, string>): string[] {
     [String.raw`(?<![^ ])(?<!\. )on \( (?!"[\w.]+" [,)])`, "hook name not a plain string"],
   ];
   // Helpers that take $ as their first parameter, declared in any hooks/ file.
-  const helpers = new Set([...sources.values()].flatMap(source => lex(source).flatMap((token, i, tokens) =>
+  const files = [...sources].map(([name, source]) => ({ name, source, tokens: lex(source, name.endsWith(".tsx")) }));
+  const occurrences = new Map<string, number>();
+  for (const { tokens } of files) for (const { text } of tokens) occurrences.set(text, (occurrences.get(text) ?? 0) + 1);
+  const helpers = new Set(files.flatMap(({ tokens }) => tokens.flatMap((token, i, tokens) =>
     tokens[i - 1]?.text === "function" && tokens[i + 1]?.text === "(" && tokens[i + 2]?.text === "$" && tokens[i + 3]?.text === ":" ? [token.text] : [])));
   // Names bound to a state reference in any hooks/ file.
-  const refs = new Set([...sources.values()].flatMap(source => lex(source).flatMap((token, i, tokens) => tokens[i + 1]?.text === "=" && tokens[i + 2]?.text === "{"
+  const refs = new Set(files.flatMap(({ tokens }) => tokens.flatMap((token, i, tokens) => tokens[i + 1]?.text === "=" && tokens[i + 2]?.text === "{"
     && tokens[i + 3]?.text === "plugin" && tokens[i + 4]?.text === ":" && tokens[i + 5]?.string === "agent-hub-companion" ? [token.text] : [])));
-  return [...sources].flatMap(([name, source]) => {
-    const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split(/\r\n?|\n|[\u2028\u2029]/);
+  return files.flatMap(({ name, source, tokens }) => {
+    const { text, starts } = joined(tokens), lines = source.split(/\r\n?|\n|[\u2028\u2029]/);
     const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
     // A forbidden name is refused as a string too (obj["setTimeout"]), and a string with an escape where the ledger reads
     // a name (a hook event, a state key or plugin) is refused, since the scan does not decode escapes.
     const NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "queueMicrotask", "fetch", "store", "env", "clock", "ports"]);
-    const named = tokens.flatMap(token => token.string !== undefined && NAMES.has(token.string) ? [report(token.line, "forbidden name as a string")] : []);
+    // An unused, non-exported literal constant cannot flow into a property access. Keep the guard for
+    // referenced bindings as well as direct keys and other string expressions whose use is not proven inert.
+    const named = tokens.flatMap((token, i) => {
+      if (token.string === undefined || !NAMES.has(token.string)) return [];
+      const binding = tokens[i - 2]?.text;
+      const inert = tokens[i - 3]?.text === "const" && tokens[i - 4]?.text !== "export"
+        && tokens[i - 1]?.text === "=" && tokens[i + 1]?.text === ";"
+        && binding !== undefined && /^[\p{ID_Start}$_][\p{ID_Continue}$]*$/u.test(binding)
+        && occurrences.get(binding) === 1;
+      return inert ? [] : [report(token.line, "forbidden name as a string")];
+    });
     // hooks/ imports only its own files (./ or ../) and the host's type-only module, so no process, network or timer
     // API arrives through a module the ledger does not read.
     const imports = tokens.flatMap((token, i) => (token.text === "import" || token.text === "from" || token.text === "require")
@@ -235,8 +260,9 @@ test("no timer, store, env, network or dynamic $ access anywhere under hooks/", 
 
 test("the scan catches an added hook, call, state key, timer, store and env read", () => {
   const base = hookSources(), listed = ledger();
-  const added = (extra: string) => new Map(base).set("status.ts", `${base.get("status.ts")}\n${extra}`);
-  const lastLine = (extra: string) => base.get("status.ts")!.split("\n").length + 1;
+  const target = "register.tsx";
+  const added = (extra: string) => new Map(base).set(target, `${base.get(target)}\n${extra}`);
+  const lastLine = (extra: string) => base.get(target)!.split("\n").length + 1;
   for (const [extra, expected] of [
     ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ['on ("prompt.compose", handler);', "hook: prompt.compose"],
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
@@ -251,7 +277,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
   ] as const) {
     const sites = surfaceSites(added(extra));
     expect([...sites.keys()].filter(line => !listed.includes(line)), extra).toContain(expected);
-    expect(sites.get(expected), extra).toBe(`status.ts:${lastLine(extra)}`);
+    expect(sites.get(expected), extra).toBe(`${target}:${lastLine(extra)}`);
   }
   for (const [extra, expected] of [["setTimeout(f, 1);", "setTimeout"], ["$.store.get(x);", "$.store"], ["$.env.get(x);", "$.env"], ["fetch(u);", "fetch("], ['$["ui"];', "computed $[...]"],
     ['$.ui["toast"]("x");', "computed $.<namespace>[...]"], ["const { toast } = $.ui;", "destructured $"], ['$\n  ["ui"];', "computed $[...]"], ['$.ui\n  ["toast"];', "computed $.<namespace>[...]"],
@@ -304,8 +330,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['on("ui.render", { component: "Pane" } && { component: "X" }, async () => {});', "hook registration not canonical"],
     ['on("tool.call", async (host, e, next) => next(e));', "hook registration not canonical"],
     ['on("ui.render", { component: "X" }, async (host, e) => null);', "hook registration not canonical"]] as const) {
-    const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
-    expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
+    const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get(target)!.split("\n")[line - 1]!.trim();
+    expect(forbidden(added(extra)), extra).toContain(`${target}:${line}: ${expected}: ${text}`);
   }
   // A comment ended by a bare CR does not hide the next line.
   const cr = new Map(base).set("status.ts", `${base.get("status.ts")}\n// note\rsetTimeout(() => {}, 1);`);
@@ -315,4 +341,33 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     expect(forbidden(added(extra)), extra).toEqual([]);
     expect(derivedSurface(added(extra)).filter(line => !listed.includes(line)), extra).toEqual([]);
   }
+});
+
+test("process entries distinguish fields before the executable", () => {
+  const processFor = (cwd: string) => derivedSurface(new Map([["probe.ts",
+    `ports.run({ cwd: ${cwd}, executable: executable, argv: ["--project", root, "status", "--json"], ...LIMITS });`,
+  ]])).find(entry => entry.startsWith("process:"));
+  expect(processFor("firstRoot")).toContain("cwd: firstRoot");
+  expect(processFor("firstRoot")).not.toEqual(processFor("secondRoot"));
+});
+
+test("launch entries distinguish template text before and after substitutions", () => {
+  const launchFor = (prefix: string, suffix: string) => derivedSurface(new Map([["probe.ts",
+    '$.process.run(argv, { cwd: `' + prefix + '${root}' + suffix + '` });',
+  ]])).find(entry => entry.startsWith("launch:"));
+  expect(launchFor("/first/", "/a")).not.toEqual(launchFor("/second/", "/a"));
+  expect(launchFor("/first/", "/a")).not.toEqual(launchFor("/first/", "/b"));
+});
+
+test("an inert forbidden-name string is distinct from a property key", () => {
+  expect(forbidden(new Map([["probe.ts", 'const label = "store";']]))).toEqual([]);
+  expect(forbidden(new Map([["probe.ts", 'obj["store"];']]))).toContain('probe.ts:1: forbidden name as a string: obj["store"];');
+  expect(forbidden(new Map([["probe.ts", 'const label = "store"; obj[label];']]))).not.toEqual([]);
+  expect(forbidden(new Map([["label.ts", 'const label = "store";'], ["reader.ts", "obj[label];"]]))).not.toEqual([]);
+  expect(forbidden(new Map([["probe.ts", 'export const label = "store";']]))).not.toEqual([]);
+});
+
+test("TypeScript type assertions and TSX children use their file's syntax", () => {
+  expect(forbidden(new Map([["probe.ts", "const count = <number>0;"]]))).toEqual([]);
+  expect(forbidden(new Map([["probe.tsx", "const view = <Text>{setTimeout(f, 1)}</Text>;"]])).some(line => line.includes(": setTimeout: "))).toBe(true);
 });

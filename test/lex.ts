@@ -1,5 +1,5 @@
 // #10: a small TypeScript lexer for the surface and principles scans. Comments are dropped, strings become one token
-// (single quotes rewritten as double), template text becomes one opaque token while its `${...}` code is lexed, and
+// (single quotes rewritten as double), each template text segment is kept as one token while its `${...}` code is lexed, and
 // `?.` reads as `.` (or nothing before `[` and `(`). The scans then match token sequences, so spacing, line breaks,
 // comments and string contents cannot hide or fake a form. JSX is followed far enough to tell tags, child text and
 // {expressions} apart: child text is one opaque token (quotes, slashes and comment marks in it are text), while
@@ -9,7 +9,7 @@ export type Token = { text: string; line: number; string?: string; escaped?: tru
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
 
-export function lex(input: string): Token[] {
+export function lex(input: string, jsx = false): Token[] {
   // Every line terminator TypeScript knows (CRLF, CR, LS, PS) becomes LF, so comments and line numbers end where TS ends them.
   const source = input.replace(/\r\n?|[\u2028\u2029]/g, "\n");
   // "tag": inside an opening tag; "ctag": inside a closing tag; "text": the children of an open element.
@@ -18,11 +18,12 @@ export function lex(input: string): Token[] {
   let i = 0, line = 1;
   const push = (text: string, at: number, string?: string) => out.push({ text, line: at, ...(string === undefined ? {} : { string }) });
   const template = () => { // from just after "`" or "}" of a ${...}, to the closing "`" or the next "${"
-    const start = line;
+    const start = line, from = i;
     while (i < source.length && source[i] !== "`" && !(source[i] === "$" && source[i + 1] === "{")) { if (source[i] === "\\") i++; if (source[i] === "\n") line++; i++; }
-    push("`T`", start);
+    push(`\`${JSON.stringify(source.slice(from, i)).replace(/ /g, "\\u0020")}\``, start);
     if (source[i] === "`") { i++; return; }
-    i += 2; stack.push("template");
+    if (i >= source.length) { out.at(-1)!.unterminated = true; return; }
+    push("{", line); i += 2; stack.push("template");
   };
   // Whether the last token ends an operand, so a following "/" divides and a following "<" compares.
   const operandEnds = () => {
@@ -55,9 +56,9 @@ export function lex(input: string): Token[] {
     // "<" where an operand is expected, before a name or ">", opens a JSX element (or fragment).
     // A generic arrow (<T,>(x) => x, <T extends U>(x) => x) is a type parameter list, not an element.
     const generic = /^<\s*[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:,|extends\b)/u.test(source.slice(i, i + 200));
-    if (c === "<" && !generic && !operandEnds() && /[\p{ID_Start}$_>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
+    if (jsx && c === "<" && !generic && !operandEnds() && /[\p{ID_Start}$_>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
     // "</" outside JSX text means an element was missed: refuse it loudly rather than lex its slash as a regex.
-    if (c === "<" && source[i + 1] === "/" && stack.at(-1) !== "text") { push("JSX!", line); push("<", line); i++; continue; }
+    if (jsx && c === "<" && source[i + 1] === "/" && stack.at(-1) !== "text") { push("JSX!", line); push("<", line); i++; continue; }
     // ">" ends a tag: an opening tag not self-closed ("/>") starts its children's text.
     if (c === ">" && (stack.at(-1) === "tag" || stack.at(-1) === "ctag")) {
       const opening = stack.pop() === "tag" && out.at(-1)?.text !== "/";
@@ -78,7 +79,7 @@ export function lex(input: string): Token[] {
     }
     if (c === "`") { i++; template(); continue; }
     if (c === "{") { stack.push("brace"); push("{", line); i++; continue; }
-    if (c === "}") { if (stack.pop() === "template") { i++; template(); continue; } push("}", line); i++; continue; }
+    if (c === "}") { push("}", line); i++; if (stack.pop() === "template") template(); continue; }
     // A slash where an operand is expected opens a regex; after an operand (a postfix ++, x!, 1., /re/) it divides.
     if (c === "/" && stack.at(-1) !== "tag" && stack.at(-1) !== "ctag") {
       if (!operandEnds()) {

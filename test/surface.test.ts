@@ -25,7 +25,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     const tokens = lex(source), { text, starts } = joined(tokens);
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     // A second registration of the same event and matcher is counted, like a second launch.
-    for (const m of text.matchAll(/(?<![^ ])on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
+    for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
       const hook = `hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
       launches.set(hook, seen);
       add(seen === 1 ? hook : `${hook} (${seen})`, m.index);
@@ -150,7 +150,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"],
     ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("],
     ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
-    ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
+    ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"],
+    ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
@@ -158,7 +159,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
   const cr = new Map(base).set("status.ts", `${base.get("status.ts")}\n// note\rsetTimeout(() => {}, 1);`);
   expect(forbidden(cr).some(line => line.includes(": setTimeout: "))).toBe(true);
   // A form named only inside a string or a comment is not a use.
-  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", "if (ok) /setTimeout(x)/.test(s);"]) {
+  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", 'emitter.on("ready", async () => {});', "if (ok) /setTimeout(x)/.test(s);"]) {
     expect(forbidden(added(extra)), extra).toEqual([]);
     expect(derivedSurface(added(extra)).filter(line => !listed.includes(line)), extra).toEqual([]);
   }

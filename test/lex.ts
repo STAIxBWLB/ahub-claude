@@ -41,7 +41,7 @@ export function lex(input: string): Token[] {
       // After a postfix ++ or -- a slash divides.
       // A "!" right after an operand is TypeScript's non-null assertion (x! / y), so the slash divides.
       const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
-      const regex = !asserted && (prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\p{ID_Continue}$)\]}`"+-]/u.test(prev) || prev === "+" || prev === "-");
+      const regex = !asserted && (prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d)/u.test(prev) || prev === "+" || prev === "-");
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }
@@ -49,6 +49,9 @@ export function lex(input: string): Token[] {
         push("/R/", line); i = j; continue;
       }
     }
+    // A numeric literal is one token, including 1., .5, 1e-3, 0x1f and 10n, so a slash after it divides.
+    const number = /^(?:0[xX][\da-fA-F_]+|0[bB][01_]+|0[oO][0-7_]+|(?:\d[\d_]*(?:\.[\d_]*)?|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?)n?/.exec(source.slice(i, i + 200));
+    if (number && (/\d/.test(c) || c === ".")) { push(number[0], line); i += number[0].length; continue; }
     const word = /^[\p{ID_Continue}$\u200c\u200d]+/u.exec(source.slice(i, i + 200));
     if (word) { push(word[0], line); i += word[0].length; continue; }
     const punct = PUNCT.find(p => source.startsWith(p, i)) ?? c;

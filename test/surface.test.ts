@@ -104,13 +104,27 @@ export function forbidden(sources: Map<string, string>): string[] {
       const declared = t(-1) === "const" && t(1) === "=", argument = t(-1) === "(" && t(-4) === "state" && t(-6) === "$" && [",", ")"].includes(t(1));
       return declared || argument ? [] : [report(token.line, "state reference used elsewhere")];
     });
+    // The controller's ports are reached only as a direct call this.ports.<name>(...), so a read cannot be made through
+    // a computed member or an alias; the constructor parameter declares them.
+    const ports = tokens.flatMap((token, i) => {
+      if (token.text !== "ports") return [];
+      const t = (k: number) => tokens[i + k]?.text ?? "";
+      const call = t(-1) === "." && t(-2) === "this" && t(1) === "." && /^\w+$/.test(t(2)) && t(3) === "(";
+      const declared = t(-1) === "readonly" && t(1) === ":";
+      return call || declared ? [] : [report(token.line, "port access not canonical")];
+    });
+    // A hook matcher is a flat object: nested braces would hide a change from the ledger line.
+    const matchers = [...text.matchAll(/(?<![^ ])(?<!\. )on \( "[\w.]+" , \{/g)].flatMap(m => {
+      const rest = text.slice(m.index + m[0].length), close = rest.indexOf("}"), open = rest.indexOf("{");
+      return open >= 0 && open < close ? [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")] : [];
+    });
     const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
     // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
     const canonical = ["{", "plugin", ":", null, ",", "key", ":", "*", "}"];
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads, ...host, ...hooks, ...keys, ...ports, ...matchers];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -160,7 +174,10 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const n: number | undefined = 1; const q = n! / 2; setTimeout(() => {}, 1);", "setTimeout"], ['on("tool.call", MATCHER, h);', "hook registration not canonical"],
     ['on("tool.call", handler);', "hook registration not canonical"], ["const ü = 4; const q = ü / 2; setTimeout(() => {}, 1);", "setTimeout"],
     ["const ratio = 1. / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const half = .5 / 2; setTimeout(() => {}, 1);", "setTimeout"], ["const k = /a/ / 2; setTimeout(() => {}, 1);", "setTimeout"],
-    ["const ratio = ({ if: () => 4 }).if() / 2; setTimeout(() => {}, 1);", "setTimeout"]] as const) {
+    ["const ratio = ({ if: () => 4 }).if() / 2; setTimeout(() => {}, 1);", "setTimeout"],
+    ["const weights = { await: 2 }; const ratio = weights.await / 2; setTimeout(() => {}, 1);", "setTimeout"],
+    ['await this.ports["run"](call);', "port access not canonical"], ["const r = this.ports.run; await r(call);", "port access not canonical"],
+    ['on("tool.call", { tool: { name: "Bash" } }, async () => {});', "hook matcher not flat"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

@@ -12,6 +12,7 @@ The optional agent-hub companion for Claude Code (plugin `agent-hub-companion`):
 
 - **Contract:** the companion reads only what `contract/companion-cli-v1.json` lists of ahub's CLI. A new command or field it reads is added to the contract copy and covered by `test/companion-cli-contract.test.ts` in the same PR. A contract change belongs to agent-hub (`docs/contracts/`): copy the new file here with the ahub version it came from (`contract/SOURCE.md`), never edit the copy to suit this repository.
 - **Receipts:** a surface in `support-matrix.json` is `supported` only when its own completed native receipt names the exact surface, version and head. Fixtures, static validation and declared types never raise a verdict, and no receipt is marked run unless it was.
+- **Doctor reads:** `/hub doctor` awaits only the read it starts or joins (`flightRead`), never `refresh()`'s promise: its cleanup drains reads that turn and tool events queue, so doctor would wait on reads it did not ask for.
 - **Release:** `.claude-plugin/plugin.json` `version` and the tag `v<version>` are equal (CI checks it). Tagging needs the person's consent.
 - **Layout:** the plugin sits at the repository root (`.claude-plugin/`, `hooks/`, `types/`) and `.claude-plugin/marketplace.json` lists this one plugin. No build step, no third-party dependency, no ahub source import.
 - Conventional commits in English. Branch and PR, never commit to `main`.

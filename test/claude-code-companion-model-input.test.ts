@@ -42,7 +42,7 @@ async function fakeCore(enabled: boolean) {
     command: { register: async () => {} },
     process: { run: async (argv: string[], options: unknown) => {
       processes++; expect(argv).toEqual(["ahub", "--project", root, "status", "--json"]); expect(options).toEqual({ cwd: root, timeoutMs: 5000 });
-      return { stdout: JSON.stringify({ cwd: root, projectId: "p_fixture", version: "0.35.0", peers: { claude: { state: "paused", queued: 1, needsReview: 1, attached: true, paused: "budget: PRIVATE_REASON, resets PRIVATE_TIME" } }, tasks: { in_review: 1 }, needs: { first: { kind: "approval", level: "act", until: Date.now() + 60000 } } }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false };
+      return { stdout: JSON.stringify({ cwd: root, projectId: "p_fixture", version: "0.37.0", peers: { claude: { state: "paused", queued: 1, needsReview: 1, attached: true, paused: "budget: PRIVATE_REASON, resets PRIVATE_TIME" } }, tasks: { in_review: 1 }, needs: { first: { kind: "approval", level: "act", until: Date.now() + 60000 } } }), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false };
     } },
     state: {
       get: async (ref: any) => {

@@ -4,7 +4,7 @@ import { CLAUDE_COMPANION_LIMITS as limits, FakeClaudeCompanionCli, fixtureBoard
 const root = "/opaque project/$(NEVER_EXECUTE); & 'quoted'";
 const binding = { root, projectId: "p_fixture" };
 const request = (extra: Partial<ClaudeCompanionCall> = {}): ClaudeCompanionCall => ({ executable: "ahub", argv: ["--project", root, "status", "--json"], cwd: root, ...limits, ...extra });
-const status = (extra = {}) => JSON.stringify({ cwd: root, projectId: "p_fixture", version: "0.35.0", peers: { claude: { state: "offline", queued: 2, attached: false, needsReview: 1, doing: "PRIVATE" } }, tasks: { in_review: 1 }, ...extra });
+const status = (extra = {}) => JSON.stringify({ cwd: root, projectId: "p_fixture", version: "0.37.0", peers: { claude: { state: "offline", queued: 2, attached: false, needsReview: 1, doing: "PRIVATE" } }, tasks: { in_review: 1 }, ...extra });
 test("C0 matrix pins seven evidence verdicts, bounds and unqualified surfaces", () => {
   const contract = JSON.parse(readFileSync(new URL("../host-contract-v1.json", import.meta.url), "utf8"));
   expect(contract.schema).toBe(1); expect(contract.task).toBe("C0"); expect(contract.capabilities).toHaveLength(7);
@@ -27,7 +27,7 @@ test("bounded failures are distinct, UTF-8 bytes are counted and no truncated JS
 });
 test("closed projection drops all detail, paths, doing, notes, review bodies and unknown text", () => {
   const projected = fixtureStatus(status({ detail: "PRIVATE", note: "PRIVATE", logs: ["PRIVATE"] }), binding);
-  expect(projected).toEqual({ root, projectId: "p_fixture", version: "0.35.0", peers: [{ id: "claude", state: "offline", queued: 2, attached: false, needsReview: 1 }], tasks: [{ state: "in_review", count: 1 }] });
+  expect(projected).toEqual({ root, projectId: "p_fixture", version: "0.37.0", peers: [{ id: "claude", state: "offline", queued: 2, attached: false, needsReview: 1 }], tasks: [{ state: "in_review", count: 1 }] });
   expect(JSON.stringify(projected)).not.toContain("PRIVATE");
   expect(fixtureBoard(JSON.stringify([{ id: 1, title: "#1 public", state: "in_review", detail: "PRIVATE" }, { id: 2, title: "#2 [pii]", detail: "PRIVATE" }]))).toEqual([{ id: 1, publicTitle: "#1 public", state: "in_review" }, { id: 2 }]);
 });

@@ -37,7 +37,7 @@ Installed from the session's prompt, the plugin is active at once. Installed fro
 
 - **Claude Code** with the plugin (mod) API. The declared types are 2.1.337; the minimum version is not known yet ([COMPATIBILITY.md](COMPATIBILITY.md)).
 - **agent-hub (`ahub`) 0.37.0 or later** on `PATH`, or its absolute path in the `ahubPath` setting. Install or upgrade it with `bun add -g @staix/agent-hub@latest`. Context occupancy (`ctx N%`) needs 0.40.0 or later.
-- **A running hub for the project.** A first project needs agent-hub's one-time setup first ([agent-hub Quick start](https://github.com/STAIxBWLB/agent-hub#quick-start): `ahub setup` once, then `ahub init` in the project's folder); after that, `ahub up` in the project's folder starts the hub. Without one the pane says so and shows how to start it.
+- **A running hub for the project.** A first project needs agent-hub's one-time setup first ([agent-hub Quick start](https://github.com/STAIxBWLB/agent-hub#quick-start): `ahub setup` once, then `ahub init` in the project's folder); after that, `ahub up` in the project's folder starts the hub and, by default, the agents chosen at `ahub setup` and the operator console (`ahub up --no-agents` skips the agents). Without one the pane says so and shows how to start it.
 
 # Use
 
@@ -79,7 +79,8 @@ Never a message body, title, note, path or tool output. Subagent calls add no ro
 # Access and privacy
 
 - **Reads:** one `ahub --project <root> status --json` per refresh, in the project's folder, with a 5-second timeout; output over 256 KiB, or truncated by the host, is discarded unread. Nothing else: no task board, no project inventory, no message bodies.
-- **Effects:** only your own commands (typed `/hub ...` or a pane key) open the pane or start a read; the same command from the model or another plugin returns text only. The companion never changes the hub, approves, sends, settles or starts anything, and never changes what the model reads (tool results, queued messages and the system prompt stay as they were).
+- **When it reads:** automatically at session start, after each of your turns and after a hub tool call, and when you type a `/hub` command or press a pane key. A request within a second of the last read, or while one is running, starts no new read; the pane keeps the last one. A `/hub` command sent by the model or another plugin returns text only and starts nothing.
+- **Effects:** The companion never changes the hub, approves, sends, settles or starts anything, and never changes what the model reads (tool results, queued messages and the system prompt stay as they were).
 - **Kept:** in this session's state only: the last checked projection of the reading (versions, peer states and counts, task counts), the compact rows' ids, the keys of sent notifications and, with `activityRows` on, the hub call rows. No raw output, path, message, title or credential is kept, and nothing is written to files or storage that outlives the session. The one log write is the pane's `h` key: it shows the fixed help text through Claude Code's log, so those help lines also reach its debug log; no reading, project path or hub data is logged.
 - **Project binding:** each reading must come from this session's project folder and the hub first seen in the session; a different one is refused and shown.
 
@@ -105,10 +106,11 @@ If `/hub` says the pane is not shown, the reason it gives names the fix: widen t
 # Uninstall
 
 ```sh
-claude plugin uninstall agent-hub-companion
+claude plugin uninstall agent-hub-companion --scope user   # or project / local, the scope you installed with
+claude plugin marketplace remove ahub-claude               # optional: also forget the marketplace
 ```
 
-or `/plugin` in a session. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code's plugin data folder is kept only if you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
+or `/plugin` in a session. Uninstalling the plugin leaves the marketplace registered until you remove it. The companion keeps nothing outside the session, so nothing of its own is left behind; Claude Code's plugin data folder is kept only if you pass `--keep-data`. Your hub, its peers and agent-hub's channel plugin are not touched. A session started with `--plugin-dir` ends the trial when you start the next one without it.
 
 # Known limitations
 

@@ -24,7 +24,12 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
   for (const [name, source] of sources) {
     const tokens = lex(source), { text, starts } = joined(tokens);
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
-    for (const m of text.matchAll(/(?<![^ ])on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) add(`hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, m.index);
+    // A second registration of the same event and matcher is counted, like a second launch.
+    for (const m of text.matchAll(/(?<![^ ])on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
+      const hook = `hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
+      launches.set(hook, seen);
+      add(seen === 1 ? hook : `${hook} (${seen})`, m.index);
+    }
     for (const m of text.matchAll(new RegExp(String.raw`${$} \. (\w+) \. (\w+)`, "g"))) add(`call: $.${m[1]}.${m[2]}`, m.index);
     for (const m of text.matchAll(new RegExp(STATE, "g"))) add(`state: ${JSON.parse(m[1] === undefined ? '""' : `"${m[1]}"`)}`, m.index);
     // Each process launch site is its own entry, an identical second one counted, so a second launch fails though the call is listed.
@@ -43,8 +48,10 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
 export const derivedSurface = (sources: Map<string, string>): string[] => [...surfaceSites(sources).keys()].sort();
 
 export function forbidden(sources: Map<string, string>): string[] {
-  const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval \(`, "setInterval"], [String.raw`(?<![^ ])setTimeout \(`, "setTimeout"],
-    [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch \(`, "fetch("],
+  // Timer and network names are refused wherever they appear as code, called or merely referenced.
+  const rules: [string, string][] = [[String.raw`(?<![^ ])setInterval(?![^ ])`, "setInterval"], [String.raw`(?<![^ ])setTimeout(?![^ ])`, "setTimeout"],
+    [String.raw`(?<![^ ])(?:setImmediate|queueMicrotask)(?![^ ])`, "timer"],
+    [String.raw`${$} \. store(?![^ ])`, "$.store"], [String.raw`${$} \. env(?![^ ])`, "$.env"], [String.raw`(?<![^ ])fetch(?![^ ])`, "fetch("],
     [String.raw`${$} \[`, "computed $[...]"], [String.raw`${$} \. \w+ \[`, "computed $.<namespace>[...]"],
     [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"],
     [String.raw`(?<![^ ])(?<!\. )on \( (?!"[\w.]+" [,)])`, "hook name not a plain string"],
@@ -116,7 +123,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['on("prompt.compose", h);', "hook: prompt.compose"], ["on( 'prompt.compose', h);", "hook: prompt.compose"], ['on ("prompt.compose", handler);', "hook: prompt.compose"],
     ["$.store.get(x);", "call: $.store.get"], ['const K = { plugin: "agent-hub-companion", key: "extra" };', "state: extra"],
     ['$.state.set({plugin: "agent-hub-companion", key: "extra key"}, {});', "state: extra key"], ["$\n  .ui\n  .toast(x);", "call: $.ui.toast"],
-    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
+    ['await $.process.run(["ahub", "x"], {});', 'launch: ["ahub", "x"]'], ['on("tool.call", h);', "hook: tool.call (2)"], ["await $.process.run ([call.executable, ...call.argv], {});", "launch: [call.executable, ...call.argv] (2)"],
   ] as const) {
     const sites = surfaceSites(added(extra));
     expect([...sites.keys()].filter(line => !listed.includes(line)), extra).toContain(expected);
@@ -133,7 +140,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["await ($.process.run)([call.executable, ...call.argv], {});", "host access not canonical"], ["evil($, x);", "host access not canonical"],
     ["const subscribe = on; subscribe(\"session.receive\", h);", "hook registration not canonical"],
     ["await $.state.get({ plugin: READING.plugin, key: \"extra\" });", "state call without a listed reference"],
-    ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"]] as const) {
+    ["const k = READING;", "state reference used elsewhere"], ["n++ / (setTimeout(() => {}, 1), 1);", "setTimeout"],
+    ["const later = setTimeout;", "setTimeout"], ["const t = globalThis.setInterval;", "setInterval"], ["const f = fetch;", "fetch("]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

@@ -23,6 +23,15 @@ async function updateActivity($: EngineInterface, change: (activity: Activity) =
   }
 }
 
+type ActivityQueue = { tail: Promise<void>; epoch(): number };
+/** One update at a time, so parallel calls never lose a row to a CAS race; an update from before a /clear or exit
+ * (another epoch) is dropped instead of writing into the next conversation. */
+function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
+  const run = queue.tail.then(() => epoch === queue.epoch() ? updateActivity($, change) : undefined);
+  queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
+  return run;
+}
+
 async function realRoot($: EngineInterface) {
   const spelling = await $.session.root();
   const stat = await $.fs.stat(spelling, { resolve: true });
@@ -261,6 +270,7 @@ export const register: Register = (on, options) => {
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
   const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
   let activitySeq = 0;
+  const activityQueue: ActivityQueue = { tail: Promise.resolve(), epoch: () => uiEpoch };
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
@@ -293,24 +303,25 @@ export const register: Register = (on, options) => {
   });
   on("tool.call", async ($, e, next) => {
     let row: string | undefined;
+    const epoch = uiEpoch;
     if (activityOn && e.agentId === undefined) {
       try {
         const meta = hubToolMeta(e.tool, e);
         if (meta) {
           const id = compactId(e.tool_use_id) ? e.tool_use_id : `call-${++activitySeq}`, now = Date.now();
-          await updateActivity($, activity => openRow(activity, meta, id, now));
+          await changeActivity($, activityQueue, epoch, activity => openRow(activity, meta, id, now));
           row = id;
         }
       } catch { row = undefined; /* Row faults cannot touch the call. */ }
     }
     let result: Awaited<ReturnType<typeof next>>;
     try { result = await next(e); } catch (error) {
-      if (row) { const id = row, now = Date.now(); try { await updateActivity($, activity => closeRow(activity, id, "interrupted", now)); } catch { /* Row faults cannot replace the interruption. */ } }
+      if (row) { const id = row, now = Date.now(); try { await changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, "interrupted", now)); } catch { /* Row faults cannot replace the interruption. */ } }
       throw error;
     }
     if (row) {
       const id = row, now = Date.now(), errored = !!result && typeof result === "object" && (("isError" in result && result.isError === true) || "deny" in result);
-      try { await updateActivity($, activity => closeRow(activity, id, errored ? "error" : "returned", now)); } catch { /* Row faults cannot replace a tool result. */ }
+      try { await changeActivity($, activityQueue, epoch, activity => closeRow(activity, id, errored ? "error" : "returned", now)); } catch { /* Row faults cannot replace a tool result. */ }
     }
     if (e.agentId === undefined) {
       try { await (controller ??= createController($, selected, settings, signals)).event("tool.done", e.tool); } catch { /* Display failures cannot replace a tool result. */ }
@@ -323,7 +334,7 @@ export const register: Register = (on, options) => {
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
-      if (activityOn) await $.state.set(ACTIVITY, { rows: [], errors: 0 });
+      if (activityOn) await changeActivity($, activityQueue, uiEpoch, () => ({ rows: [], errors: 0 }));
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });
     } catch { /* UI cleanup cannot replace the session end. */ }
@@ -332,7 +343,7 @@ export const register: Register = (on, options) => {
   if (activityOn) on("prompt.submit", async ($, e, next) => {
     // The error count stands until the person's next composer prompt; the prompt itself passes untouched.
     if (e.origin.kind === "composer") {
-      try { await updateActivity($, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity); } catch { /* Display state cannot replace a prompt. */ }
+      try { await changeActivity($, activityQueue, uiEpoch, activity => activity.errors ? { rows: activity.rows, errors: 0 } : activity); } catch { /* Display state cannot replace a prompt. */ }
     }
     return next(e);
   });
@@ -380,7 +391,9 @@ export const register: Register = (on, options) => {
     const { Box, Text, Button } = $.ui.resolve(e);
     const epoch = uiEpoch;
     const { value } = await $.state.get(READING);
-    const activity = activityOn ? activityLines(activityOf((await $.state.get(ACTIVITY)).value), Date.now()) : undefined;
+    let activity: ReturnType<typeof activityLines> | undefined;
+    // Optional rows: a fault reading or formatting them leaves the rest of the pane as it was.
+    if (activityOn) try { activity = activityLines(activityOf((await $.state.get(ACTIVITY)).value), Date.now()); } catch { activity = undefined; }
     const live = () => uiActive && epoch === uiEpoch;
     // Each key is the person's press in this pane: at most one bounded read, or a dim transcript line the model never reads.
     const keys = [

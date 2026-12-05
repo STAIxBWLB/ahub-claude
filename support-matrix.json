@@ -1,7 +1,7 @@
 {
   "schema": 2,
   "verdict": "fixture_only",
-  "declaredVersion": "2.1.319",
+  "declaredVersion": "2.1.337",
   "minimumSupportedVersion": null,
   "nativeSupportedVersions": [],
   "surfaces": [

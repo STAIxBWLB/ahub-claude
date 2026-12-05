@@ -11,7 +11,7 @@ permissions:
 
 env:
   # Claude Code release whose static `plugin validate` checks this plugin. No account or login is used. Bump on purpose.
-  CLAUDE_CODE_VERSION: '2.1.322'
+  CLAUDE_CODE_VERSION: '2.1.337'
 
 jobs:
   check:

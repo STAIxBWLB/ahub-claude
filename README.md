@@ -6,7 +6,7 @@ See what your agent-hub peers need without leaving Claude Code: a read-only pane
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Claude Code 2.1.337 declared](https://img.shields.io/badge/Claude%20Code-2.1.337%20declared-orange.svg)](COMPATIBILITY.md)
 
-**Support status: fixture only.** The companion is tested against Claude Code's declared types and a fake host, but no native receipt has been run yet: painting in a real session, the marketplace install and the minimum Claude Code version are not qualified. The current verdict is always the [support matrix on `main`](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json); an installed copy's own files predate the receipts of its release. Try it in one session first.
+**Support status: fixture only.** The companion is tested against Claude Code's declared types and a fake host, but no native receipt has been run yet: painting in a real session, the marketplace install and the minimum Claude Code version are not qualified. See the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json). Before relying on a receipt, match its source commit to your installed copy and confirm its surface and Claude Code version match your session. Try it in one session first.
 
 # Install
 
@@ -42,7 +42,7 @@ Installed from the session's prompt, the plugin is usually active at once; if Cl
 # Use
 
 - `/hub` opens or closes the pane and requests a read of the hub.
-- `/hub refresh` requests a read. A request joins a read already running, or uses the last reading if one started within the last second (see Access and privacy).
+- `/hub refresh` requests a read. Both commands wait for an in-flight read and can queue one follow-up. The follow-up starts only if at least a second has passed since the in-flight read began. When no read is running, a request within a second of the last read's start keeps the last reading.
 - `/hub console` prints the command that opens the hub console (`ahub --project '<root>' console`) for you to run in another terminal. It opens nothing itself.
 - `/hub doctor` checks the setup with at most one read: whether `ahub` is found, whether a hub is running, its version, the project binding, the Claude Code version and which settings are on. Each failing line names its fix.
 - `/hub help` lists the commands and keys.
@@ -101,7 +101,7 @@ The pane's second line is a fixed sentence for its state; the line after it is t
 | The ahub output was not recognized and was discarded. | `/hub refresh`. If it repeats, run `ahub status --json` in a terminal: output that is not valid JSON points at the hub or its startup, a valid but different shape at a version mismatch (check with `/hub doctor`, then upgrade agent-hub). |
 | Some public fields are unavailable; unknown values are not zero. | Nothing to fix: the hub does not report every field. An unknown value is shown as unknown, never as 0. |
 
-If `/hub` says the pane is not shown, the reason it gives names the fix: widen the terminal, close another pane, or use a terminal or desktop session that shows panes. `/hub doctor` repeats it.
+If `/hub` says the pane is not shown, follow the fix it gives. Depending on the reason, widen the terminal, close another pane, or use a terminal or desktop session that shows panes. If another plugin or hook holds or refuses the `agent-hub` pane ID, disable that plugin or hook through `/plugin`, then run `/hub` again. `/hub doctor` repeats the fix.
 
 # Uninstall
 
@@ -113,7 +113,7 @@ or `/plugin` in a session. This removes only that scope's copy and leaves the ma
 
 # Known limitations
 
-- Fixture only: no native receipt has been run on any surface, so painting, the install path and the minimum Claude Code version are unverified ([support matrix on `main`](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json)).
+- Fixture only. Native painting, marketplace installation and the minimum Claude Code version remain unverified. Check the [latest qualification record](https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json) and match any receipt to your installed source commit, surface and Claude Code version.
 - VS Code and mobile do not declare the attention line; the pane and tool rows there are not qualified.
 - The reading is partial: task lists, permission details, held-delivery details and an offline peer's in-progress work are not available from the status read, and the pane says so.
 - The project binding checks the hub's identity, not that its registration still exists.

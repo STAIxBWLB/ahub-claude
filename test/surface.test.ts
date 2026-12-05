@@ -49,15 +49,20 @@ export function forbidden(sources: Map<string, string>): string[] {
     [String.raw`\} = ${$}(?: \. [\w$]+(?![^ ]))?(?! \.| \[| \()`, "destructured $"], [String.raw`${$} \. clock(?![^ ])`, "$.clock"],
     [String.raw`(?<![^ ])(?<!\. )on \( (?!"[\w.]+" [,)])`, "hook name not a plain string"],
   ];
+  // Names bound to a state reference in any hooks/ file.
+  const refs = new Set([...sources.values()].flatMap(source => lex(source).flatMap((token, i, tokens) => tokens[i + 1]?.text === "=" && tokens[i + 2]?.text === "{"
+    && tokens[i + 3]?.text === "plugin" && tokens[i + 4]?.text === ":" && tokens[i + 5]?.string === "agent-hub-companion" ? [token.text] : [])));
   return [...sources].flatMap(([name, source]) => {
     const tokens = lex(source), { text, starts } = joined(tokens), lines = source.split("\n");
     const report = (line: number, what: string) => `${name}:${line}: ${what}: ${lines[line - 1]!.trim()}`;
+    // A state reference is never spread into another object: { ...READING, key: "x" } would make a key the ledger cannot see.
+    const spreads = tokens.flatMap((token, i) => token.text === "..." && refs.has(tokens[i + 1]?.text ?? "") ? [report(token.line, "state reference spread")] : []);
     // Every "agent-hub-companion" string must sit in the canonical { plugin: ..., key: "..." } object, nothing more.
     const canonical = ["{", "plugin", ":", null, ",", "key", ":", "*", "}"];
     const stateRefs = tokens.flatMap((token, i) => token.string === "agent-hub-companion"
       && !canonical.every((want, k) => want === null || (want === "*" ? tokens[i - 3 + k]?.string !== undefined : tokens[i - 3 + k]?.text === want))
       ? [report(token.line, "state reference not canonical")] : []);
-    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs];
+    return [...rules.flatMap(([rule, what]) => [...text.matchAll(new RegExp(rule, "g"))].map(m => report(tokenAt(tokens, starts, m.index).line, what))), ...stateRefs, ...spreads];
   });
 }
 const ledger = () => readFileSync(join(ROOT, "surface.txt"), "utf8").split("\n").map(line => line.trim()).filter(line => line && !line.startsWith("#"));
@@ -94,12 +99,14 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["$\n  .env.get(x);", "$.env"], ['$?.["env"].get(x);', "computed $[...]"], ["$?.env.get(x);", "$.env"], ["/* a\nb */ $.env.get(x);", "$.env"],
     ["on(`prompt.compose`, h);", "hook name not a plain string"], ["on(EVENT, h);", "hook name not a plain string"],
     ['const K = { plugin: "agent-hub-companion", key: "extra", };', "state reference not canonical"],
-    ['const K = { key: "extra", plugin: "agent-hub-companion" };', "state reference not canonical"]] as const) {
+    ['const K = { key: "extra", plugin: "agent-hub-companion" };', "state reference not canonical"],
+    ['const K = { ...READING, key: "extra" };', "state reference spread"], ['$?. /* c */ ["env"].get(x);', "computed $[...]"],
+    ['$?.\n  ["env"].get(x);', "computed $[...]"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
   // A form named only inside a string or a comment is not a use.
-  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);"]) {
+  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", "if (ok) /setTimeout(x)/.test(s);"]) {
     expect(forbidden(added(extra)), extra).toEqual([]);
     expect(derivedSurface(added(extra)).filter(line => !listed.includes(line)), extra).toEqual([]);
   }

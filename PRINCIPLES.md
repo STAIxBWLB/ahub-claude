@@ -22,7 +22,7 @@ What the companion promises, what each promise does not say, and the tests that 
 
 # One bounded read per refresh, no timer
 
-- **Means:** one `ahub --project <root> status --json` with fixed timeout and byte limits, coalesced, at least a second apart, started only by session start, a turn end, a finished hub tool, or the person.
+- **Means:** one `ahub --project <root> status --json` with fixed timeout and byte limits, coalesced, at least a second apart within a session view (`/clear` starts a new one, which may read at once), started only by session start, a turn end, a finished hub tool, or the person.
 - **Does not say:** how long ahub itself takes.
 - **Checked by:**
   - `test/claude-code-companion-status.test.ts`: only bounded event reads, interval and one inflight coalescing; no unsolicited loop

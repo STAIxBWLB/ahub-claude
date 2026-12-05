@@ -8,7 +8,8 @@ const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
 
 export function lex(source: string): Token[] {
-  const out: Token[] = [], stack: ("brace" | "template")[] = [];
+  const out: Token[] = [], stack: ("brace" | "template")[] = [], parens: boolean[] = [];
+  const CONTROL = new Set(["if", "while", "for", "with"]);
   let i = 0, line = 1;
   const push = (text: string, at: number, string?: string) => out.push({ text, line: at, ...(string === undefined ? {} : { string }) });
   const template = () => { // from just after "`" or "}" of a ${...}, to the closing "`" or the next "${"
@@ -35,7 +36,7 @@ export function lex(source: string): Token[] {
     if (c === "}") { if (stack.pop() === "template") { i++; template(); continue; } push("}", line); i++; continue; }
     if (c === "/") {
       const prev = out.at(-1)?.text;
-      const regex = prev === undefined || REGEX_AFTER.has(prev) || !/^[\w$)\]}`"]/.test(prev);
+      const regex = prev === undefined || REGEX_AFTER.has(prev) || prev === ")C" || !/^[\w$)\]}`"]/.test(prev);
       if (regex) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }
@@ -46,7 +47,15 @@ export function lex(source: string): Token[] {
     const word = /^[\w$]+/.exec(source.slice(i, i + 200));
     if (word) { push(word[0], line); i += word[0].length; continue; }
     const punct = PUNCT.find(p => source.startsWith(p, i)) ?? c;
-    if (punct === "?." && !/\d/.test(source[i + 2] ?? "")) { if (source[i + 2] !== "[" && source[i + 2] !== "(") push(".", line); i += 2; continue; }
+    if (punct === "?." && !/\d/.test(source[i + 2] ?? "")) {
+      // What follows ?. after any whitespace or comment decides: [ or ( makes it vanish, anything else reads as "."
+      const next = /^(?:\s|\/\*[\s\S]*?\*\/|\/\/[^\n]*\n)*([\s\S])/.exec(source.slice(i + 2))?.[1];
+      if (next !== "[" && next !== "(") push(".", line);
+      i += 2; continue;
+    }
+    // A ")" that closes an if/while/for/with condition is marked, so a regex literal right after it lexes as one.
+    if (punct === "(") parens.push(CONTROL.has(out.at(-1)?.text ?? ""));
+    if (punct === ")" && parens.pop()) { push(")C", line); i++; continue; }
     push(punct, line); i += punct.length;
   }
   return out;

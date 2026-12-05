@@ -3,7 +3,8 @@ import { attentionLines } from "../hooks/attention.ts";
 import { LIMITS, paneRows, parse, projectReading } from "../hooks/status.ts";
 
 // #10: the module's own cost, measured on the source with a fake host. Budgets are many times the measured figures
-// (PRINCIPLES.md records them): they catch a change of kind (a quadratic scan, a second read), not of degree. Not a native
+// (PRINCIPLES.md records them): they catch a change of kind (a quadratic scan, work added to every tool call), not of degree; extra reads are the
+// status tests' to catch, since the fake host here has no process API. Not a native
 // receipt, and not the host's or the ahub process's share.
 const root = "/fixture/cost root";
 const binding = { root, projectId: "p_cost" };

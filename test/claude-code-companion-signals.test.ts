@@ -288,6 +288,12 @@ test("the host's own missing-executable rejection reads as missing_path or missi
   other.failProcess(hostError("agent-hub-companion: $.process.run(ahub) failed to start: EACCES: permission denied"));
   await other.invoke("command.run", { args: "doctor", origin: { kind: "composer" } });
   expect(other.reading()?.state).toBe("unknown");
+  // The phrase inside a valid configured path is not the cause: the host's own cause after the path is.
+  const path = "/fixture/bin/hub failed to start: ENOENT: x";
+  const tricky = fixture({ ...enabled, ahubPath: path });
+  tricky.failProcess(hostError(`agent-hub-companion: $.process.run(${path}) failed to start: EACCES: permission denied`));
+  await tricky.invoke("command.run", { args: "doctor", origin: { kind: "composer" } });
+  expect(tricky.reading()?.state).toBe("unknown");
 });
 
 test("the band never writes state; a status line it retires is recorded by the next event", async () => {

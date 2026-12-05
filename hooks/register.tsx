@@ -238,8 +238,12 @@ function createController($: EngineInterface, selected: { root: string; placemen
       const started = Date.now();
       const result = await $.process.run([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }).catch((error: unknown) => {
         if (Date.now() - started >= LIMITS.timeoutMs) throw new CompanionError("timeout");
-        // The fake host sets code; Claude Code 2.1.337 rejects with a HooksError whose message alone says "failed to start: ENOENT" (#30).
-        const notFound = typeof error === "object" && error !== null && (("code" in error && error.code === "ENOENT") || ("message" in error && typeof error.message === "string" && error.message.includes("failed to start: ENOENT")));
+        // The fake host sets code; Claude Code 2.1.337 rejects with a HooksError whose message alone names the cause, right after the
+        // executable it echoes: "<plugin>: $.process.run(<executable>) failed to start: ENOENT: ..." (#30). Read the cause there, never in the path.
+        const head = `$.process.run(${call.executable}) failed to start: `;
+        const message = typeof error === "object" && error !== null && "message" in error && typeof error.message === "string" ? error.message : "";
+        const at = message.indexOf(head);
+        const notFound = (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") || (at >= 0 && message.startsWith("ENOENT:", at + head.length));
         if (notFound) throw new CompanionError(settings.ahubPath ? "missing_path" : "missing_cli");
         throw new CompanionError("unknown");
       });

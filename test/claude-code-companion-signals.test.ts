@@ -193,10 +193,15 @@ test("configuration reload retains sent signals and turning both settings off cl
   const before = host.argv.length;
   await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: true } });
   expect(host.statuses.at(-1)).toBeUndefined();
-  expect(host.cleared).toEqual(["held:codex"]);
+  // The band only takes down the status line; the next event cancels, where the cancellation can be recorded.
+  expect(host.cleared).toEqual([]);
   expect(host.argv).toHaveLength(before);
-  await host.invoke("session.start");
+  await host.invoke("session.start"); await host.settle();
   expect(host.cleared).toEqual(["held:codex"]);
+  host.reload(enabled);
+  await host.invoke("session.start"); await host.settle();
+  // Turned back on: the cancellation was recorded, so the unchanged fact is raised again.
+  expect(host.raised).toEqual(["held:codex", "held:codex"]);
 });
 
 test("partial evidence preserves sent keys; a cancel no host takes still lets the fact rise again", async () => {
@@ -374,13 +379,6 @@ test("a send still pending when a fresh reading proves its fact gone is cancelle
   } finally { Date.now = originalNow; }
 });
 
-test("a cancellation that never settles does not hold the session end", async () => {
-  const host = fixture(enabled, () => true, () => new Promise<boolean>(() => {}));
-  await host.invoke("session.start"); await host.settle();
-  expect(await host.invoke("session.end", { reason: "exit" })).toBeUndefined();
-  expect(host.cleared).toEqual(["held:codex"]);
-});
-
 test("a send that settles after a reload turned notify off is taken back by the new activation", async () => {
   const originalNow = Date.now;
   let now = 100000, finish!: (sent: boolean) => void;
@@ -395,5 +393,25 @@ test("a send that settles after a reload turned notify off is taken back by the 
     now += 1000;
     await host.invoke("turn.complete"); await host.settle();
     expect(host.cleared).toEqual(["held:codex"]);
+  } finally { Date.now = originalNow; }
+});
+
+test("a fact that rises again while its cancellation is pending is raised again", async () => {
+  const originalNow = Date.now;
+  let now = 100000, release!: (sent: boolean) => void, cancels = 0;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled, () => true, () => ++cancels === 1 ? new Promise<boolean>(resolve => { release = resolve; }) : true);
+    await host.invoke("session.start"); await host.settle();
+    const held = { cwd: root, projectId: "fixture", version: "0.52.0", tasks: {}, needs: {} };
+    host.replace({ ...held, peers: { codex: { state: "idle" } } });
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    expect(host.cleared).toEqual(["held:codex"]);
+    host.replace({ ...held, peers: { codex: { state: "idle", needsReview: 2 } } });
+    now += 1000;
+    await host.invoke("turn.complete"); await host.settle();
+    release(true); await host.settle();
+    expect(host.raised).toEqual(["held:codex", "held:codex"]);
   } finally { Date.now = originalNow; }
 });

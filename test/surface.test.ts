@@ -26,8 +26,12 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     const tokens = lex(source), { text, starts } = joined(tokens);
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     // A second registration of the same event and matcher is counted, like a second launch.
+    // A matcher value named by a const string declared in hooks/ is written as that string, so changing the const shows.
+    const constants = new Map(tokens.flatMap((token, i) => tokens[i - 1]?.text === "const" && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
+      && tokens[i + 3]?.text === ";" ? [[token.text, tokens[i + 2]!.text] as const] : []));
     for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
-      const hook = `hook: ${JSON.parse(m[1]!)}${m[2] ? pretty(m[2]) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
+      const matcher = m[2]?.replace(/(: )([A-Za-z_$][\w$]*)(?= [,}])/g, (all, colon: string, name: string) => constants.has(name) ? `${colon}${constants.get(name)}` : all);
+      const hook = `hook: ${JSON.parse(m[1]!)}${matcher ? pretty(matcher) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
       launches.set(hook, seen);
       add(seen === 1 ? hook : `${hook} (${seen})`, m.index);
     }
@@ -213,10 +217,14 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"],
     ['function f() { const READING = { plugin: "other", key: "x" }; return $.state.get(READING); }', "state reference used elsewhere"],
     ["const m = await import(`./${name}.js`);", "import outside hooks/"], ["const m = await import(spec);", "import outside hooks/"],
-    ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "comment holding code delimiters"]] as const) {
+    ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "comment holding code delimiters"],
+    ["const t = <Text>a /* b {setTimeout(() => {}, 1)} */</Text>;", "comment holding code delimiters"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
+  // A matcher constant's value is part of the ledger line, so changing only the constant shows.
+  const drift = new Map(base).set("register.tsx", base.get("register.tsx")!.replace('const PANE = "agent-hub";', 'const PANE = "elsewhere";'));
+  expect(derivedSurface(drift).filter(line => !listed.includes(line))).toEqual(['hook: ui.render{ component: "Pane", requestId: "elsewhere" }']);
   // A comment ended by a bare CR does not hide the next line.
   const cr = new Map(base).set("status.ts", `${base.get("status.ts")}\n// note\rsetTimeout(() => {}, 1);`);
   expect(forbidden(cr).some(line => line.includes(": setTimeout: "))).toBe(true);

@@ -33,7 +33,12 @@ export function lex(input: string): Token[] {
       if (/[{}]|<\//.test(source.slice(start, i))) push("//!", line);
       continue;
     }
-    if (source.startsWith("/*", i)) { const end = source.indexOf("*/", i + 2); const stop = end < 0 ? source.length : end + 2; line += source.slice(i, stop).split("\n").length - 1; i = stop; continue; }
+    if (source.startsWith("/*", i)) {
+      const end = source.indexOf("*/", i + 2), stop = end < 0 ? source.length : end + 2, start = line;
+      // As with "//": in JSX text "/*" is text, so a block comment holding a brace or a closing tag is a refused marker.
+      if (/[{}]|<\//.test(source.slice(i + 2, stop))) push("//!", start);
+      line += source.slice(i, stop).split("\n").length - 1; i = stop; continue;
+    }
     if (c === '"' || c === "'") {
       // An escape is not decoded: the token is marked, and the scans refuse an escaped string where a name is expected.
       let j = i + 1, value = "", escaped = false;

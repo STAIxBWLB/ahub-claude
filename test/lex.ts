@@ -1,7 +1,9 @@
 // #10: a small TypeScript lexer for the surface and principles scans. Comments are dropped, strings become one token
 // (single quotes rewritten as double), template text becomes one opaque token while its `${...}` code is lexed, and
 // `?.` reads as `.` (or nothing before `[` and `(`). The scans then match token sequences, so spacing, line breaks,
-// comments and string contents cannot hide or fake a form. Not a parser: it reads tokens, not meaning.
+// comments and string contents cannot hide or fake a form. JSX is followed far enough to tell tags, child text and
+// {expressions} apart: child text is one opaque token (quotes, slashes and comment marks in it are text), while
+// attributes and {expressions} are lexed as code. Not a parser: it reads tokens, not meaning.
 export type Token = { text: string; line: number; string?: string; escaped?: true; unterminated?: true };
 
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
@@ -10,7 +12,8 @@ const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "|
 export function lex(input: string): Token[] {
   // Every line terminator TypeScript knows (CRLF, CR, LS, PS) becomes LF, so comments and line numbers end where TS ends them.
   const source = input.replace(/\r\n?|[\u2028\u2029]/g, "\n");
-  const out: Token[] = [], stack: ("brace" | "template")[] = [], parens: boolean[] = [];
+  // "tag": inside an opening tag; "ctag": inside a closing tag; "text": the children of an open element.
+  const out: Token[] = [], stack: ("brace" | "template" | "tag" | "ctag" | "text")[] = [], parens: boolean[] = [];
   const CONTROL = new Set(["if", "while", "for", "with"]);
   let i = 0, line = 1;
   const push = (text: string, at: number, string?: string) => out.push({ text, line: at, ...(string === undefined ? {} : { string }) });
@@ -21,23 +24,41 @@ export function lex(input: string): Token[] {
     if (source[i] === "`") { i++; return; }
     i += 2; stack.push("template");
   };
+  // Whether the last token ends an operand, so a following "/" divides and a following "<" compares.
+  const operandEnds = () => {
+    const prev = out.at(-1)?.text, before = out.at(-2)?.text ?? "";
+    // A "!" right after an operand is TypeScript's non-null assertion (x! / y); a keyword after a dot is a name (x.await).
+    if (prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C") return true;
+    if (prev === undefined || prev === ")C" || prev === "+" || prev === "-") return false;
+    if (REGEX_AFTER.has(prev)) return before === ".";
+    return /^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d|\/R\/)/u.test(prev);
+  };
+  const jsxText = () => { // the children of an element, up to a "{" expression or a "<" tag
+    const start = line, from = i;
+    while (i < source.length && source[i] !== "{" && source[i] !== "<") { if (source[i] === "\n") line++; i++; }
+    if (i > from) push("`J`", start);
+    if (source[i] === "{") { stack.push("brace"); push("{", line); i++; return; }
+    if (source[i] === "<" && source[i + 1] === "/") { stack.pop(); stack.push("ctag"); push("<", line); push("/", line); i += 2; return; }
+    if (source[i] === "<") { stack.push("tag"); push("<", line); i++; }
+  };
   while (i < source.length) {
+    if (stack.at(-1) === "text") { jsxText(); continue; }
     const c = source[i]!;
     if (c === "\n") { line++; i++; continue; }
     if (/\s/.test(c)) { i++; continue; }
-    if (source.startsWith("//", i)) {
-      // A "//" in JSX text is text, not a comment, and may be followed by a live {expression}. The lexer cannot tell
-      // them apart, so a line comment holding a brace or a closing tag is kept as a marker token the scans refuse.
-      const start = i;
-      while (i < source.length && source[i] !== "\n") i++;
-      if (/[{}]|<\//.test(source.slice(start, i))) push("//!", line);
-      continue;
-    }
+    if (source.startsWith("//", i)) { while (i < source.length && source[i] !== "\n") i++; continue; }
     if (source.startsWith("/*", i)) {
-      const end = source.indexOf("*/", i + 2), stop = end < 0 ? source.length : end + 2, start = line;
-      // As with "//": in JSX text "/*" is text, so a block comment holding a brace or a closing tag is a refused marker.
-      if (/[{}]|<\//.test(source.slice(i + 2, stop))) push("//!", start);
+      const end = source.indexOf("*/", i + 2), stop = end < 0 ? source.length : end + 2;
       line += source.slice(i, stop).split("\n").length - 1; i = stop; continue;
+    }
+    // "<" where an operand is expected, before a name or ">", opens a JSX element (or fragment).
+    if (c === "<" && !operandEnds() && /[\p{ID_Start}>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
+    // ">" ends a tag: an opening tag not self-closed ("/>") starts its children's text.
+    if (c === ">" && (stack.at(-1) === "tag" || stack.at(-1) === "ctag")) {
+      const opening = stack.pop() === "tag" && out.at(-1)?.text !== "/";
+      push(">", line); i++;
+      if (opening) stack.push("text");
+      continue;
     }
     if (c === '"' || c === "'") {
       // An escape is not decoded: the token is marked, and the scans refuse an escaped string where a name is expected.
@@ -45,24 +66,17 @@ export function lex(input: string): Token[] {
       while (j < source.length && source[j] !== c && source[j] !== "\n") { if (source[j] === "\\") { escaped = true; if (source[j + 1] === "\n") line++; value += source[j] + source[j + 1]; j += 2; continue; } value += source[j]; j++; }
       // Spaces inside a string are escaped, so the space-joined text has no token boundary inside a string.
       push(JSON.stringify(value).replace(/ /g, "\\u0020"), line, value); if (escaped) out.at(-1)!.escaped = true;
-      // A quote with no closing quote on its line (an apostrophe in JSX text) is marked, and the surface scan refuses it,
-      // so it cannot silently swallow the rest of a line.
+      // A quote with no closing quote on its line is marked, and the surface scan refuses it, so it cannot silently
+      // swallow the rest of a line.
       if (source[j] !== c) out.at(-1)!.unterminated = true;
       i = j + 1; continue;
     }
     if (c === "`") { i++; template(); continue; }
     if (c === "{") { stack.push("brace"); push("{", line); i++; continue; }
     if (c === "}") { if (stack.pop() === "template") { i++; template(); continue; } push("}", line); i++; continue; }
-    if (c === "/") {
-      const prev = out.at(-1)?.text;
-      // After a postfix ++ or -- a slash divides.
-      // A "!" right after an operand is TypeScript's non-null assertion (x! / y), so the slash divides.
-      const before = out.at(-2)?.text ?? "", asserted = prev === "!" && /^[\p{ID_Continue}$)\]]/u.test(before) && !REGEX_AFTER.has(before) && before !== ")C";
-      // A keyword right after a dot is a property name (x.await / y), an operand like any other.
-      const keyword = REGEX_AFTER.has(prev ?? "") && before !== ".";
-      // A slash right after "<" closes a JSX tag (</Box>), not a regex.
-      const regex = !asserted && prev !== "<" && (prev === undefined || keyword || prev === ")C" || !/^(?:[\p{ID_Continue}$)\]}`"+-]|\.\d|\/R\/)/u.test(prev) || prev === "+" || prev === "-");
-      if (regex) {
+    // A slash where an operand is expected opens a regex; after an operand (a postfix ++, x!, 1., /re/) it divides.
+    if (c === "/" && stack.at(-1) !== "tag" && stack.at(-1) !== "ctag") {
+      if (!operandEnds()) {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }
         j++; while (/[a-z]/.test(source[j] ?? "")) j++;

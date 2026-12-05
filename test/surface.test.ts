@@ -28,7 +28,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     // A second registration of the same event and matcher is counted, like a second launch.
     // A matcher value named by a const string declared in hooks/ is written as that string, so changing the const shows.
     const constants = new Map(tokens.flatMap((token, i) => tokens[i - 1]?.text === "const" && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
-      && tokens[i + 3]?.text === ";" ? [[token.text, tokens[i + 2]!.text] as const] : []));
+      && (tokens[i + 3]?.text === ";" || tokens[i + 3]?.text === "as" && tokens[i + 4]?.text === "const") ? [[token.text, tokens[i + 2]!.text] as const] : []));
     for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
       const matcher = m[2]?.replace(/(: )([A-Za-z_$][\w$]*)(?= [,}])/g, (all, colon: string, name: string) => constants.has(name) ? `${colon}${constants.get(name)}` : all);
       const hook = `hook: ${JSON.parse(m[1]!)}${matcher ? pretty(matcher) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
@@ -94,8 +94,7 @@ export function forbidden(sources: Map<string, string>): string[] {
       && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$)).*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
       && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
       ? [report(token.line, "import outside hooks/")] : []);
-    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")]
-      : token.text === "//!" ? [report(token.line, "comment holding code delimiters")] : []);
+    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")] : []);
     // A dynamic import or require takes one plain string literal, so the specifier rule below always sees it.
     const dynamic = tokens.flatMap((token, i) => (token.text === "import" || token.text === "require") && tokens[i + 1]?.text === "("
       && !(tokens[i + 2]?.string !== undefined && tokens[i + 3]?.text === ")") ? [report(token.line, "import outside hooks/")] : []);
@@ -213,12 +212,13 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const K = { plugin: 'agent-hub-companion', key: 'a\"b' };", "state reference not canonical"],
     ['import { spawn } from "node:child_process";', "import outside hooks/"], ['const cp = await import("node:child_process");', "import outside hooks/"],
     ['import { later } from "../scripts/timer.ts";', "import outside hooks/"], ['import { later } from "./sub/../../timer.ts";', "import outside hooks/"],
-    ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "unterminated string"],
+    ["const draw = <div></div>; setTimeout(() => {}, 1);", "setTimeout"], ["const t = <Text>don't</Text>; setTimeout(() => {}, 1);", "setTimeout"],
     ["const home = process.env.PATH;", "global or dynamic access"], ["import './helper.js';", "import outside hooks/"], ['import { x } from "./helper";', "import outside hooks/"],
     ['function f() { const READING = { plugin: "other", key: "x" }; return $.state.get(READING); }', "state reference used elsewhere"],
     ["const m = await import(`./${name}.js`);", "import outside hooks/"], ["const m = await import(spec);", "import outside hooks/"],
-    ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "comment holding code delimiters"],
-    ["const t = <Text>a /* b {setTimeout(() => {}, 1)} */</Text>;", "comment holding code delimiters"]] as const) {
+    ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "setTimeout"], ["const t = <Text>a /* b {setTimeout(() => {}, 1)} */</Text>;", "setTimeout"],
+    ['const t = <Text>"a {setTimeout(() => {}, 1)} b"</Text>;', "setTimeout"], ["const u = 'open;", "unterminated string"],
+    ['const v = <Box><Text>x</Text>{setInterval(() => {}, 1)}</Box>;', "setInterval"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }
@@ -229,7 +229,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
   const cr = new Map(base).set("status.ts", `${base.get("status.ts")}\n// note\rsetTimeout(() => {}, 1);`);
   expect(forbidden(cr).some(line => line.includes(": setTimeout: "))).toBe(true);
   // A form named only inside a string or a comment is not a use.
-  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", 'emitter.on("ready", async () => {});', "if (ok) /setTimeout(x)/.test(s);"]) {
+  for (const extra of ['const s = "$.env.get(x); setTimeout(f)";', 'const s = "$ . env . get ( x )";', "// $.store.get(x)", "const r = /$.env/;", "emitter.on(name, h);", 'emitter.on("ready", async () => {});', "if (ok) /setTimeout(x)/.test(s);", "const w = <Text>setTimeout and fetch</Text>;", "// Shape: { example }", "const r = a < /setTimeout/.source.length;"]) {
     expect(forbidden(added(extra)), extra).toEqual([]);
     expect(derivedSurface(added(extra)).filter(line => !listed.includes(line)), extra).toEqual([]);
   }

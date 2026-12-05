@@ -18,7 +18,7 @@ const ACTIVITY = { plugin: "agent-hub-companion", key: "activity" } as const;
  * a conversation before /clear) is refused instead of publishing its stale list. `inherit`: after a reload with rows
  * on, the first change takes the rows over: running rows from the previous copy close as interrupted (their closes
  * belong to that copy, refused from then on), while everything it committed before that change is kept. */
-type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean };
+type ActivityQueue = { tail: Promise<void>; claiming: Promise<void>; epoch(): number; value?: Activity; version?: number; inherit?: boolean; pending: Array<(activity: Activity) => Activity> };
 /** One change at a time, in order; a change from before a /clear or exit (another epoch) is dropped. */
 function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number, change: (activity: Activity) => Activity): Promise<void> {
   const run = queue.tail.then(async () => {
@@ -30,14 +30,16 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
       queue.value = queue.inherit ? stored.rows.reduce((activity, row) => (row.state === "running" ? closeRow(activity, row.id, "interrupted", now) : activity), stored) : stored;
       queue.version = held.version;
     }
-    const after = change(queue.value);
-    if (after === queue.value && !queue.inherit) return;
+    const changes = [...queue.pending, change];
+    const after = changes.reduce((activity, apply) => apply(activity), queue.value);
+    if (after === queue.value && !queue.inherit && !queue.pending.length) return;
     const written = await $.state.set(ACTIVITY, after, { ifVersion: queue.version });
     if (epoch !== queue.epoch()) return;
-    // ponytail: a refused change is dropped (another writer won); the next change reloads. A retry here would read
-    // this dispatch's stale moment again.
-    if (written.isSet === false) { queue.value = undefined; return; }
-    queue.value = after; queue.version = written.version; queue.inherit = false;
+    // Refused: another writer won after this dispatch's moment, which a re-read here would only repeat. The change
+    // waits, and the next change (another dispatch, a fresh moment) replays it over what that writer committed.
+    // ponytail: replay waits for a next change; at most 64 wait, the oldest dropped first.
+    if (written.isSet === false) { queue.value = undefined; queue.pending = changes.slice(-64); return; }
+    queue.value = after; queue.version = written.version; queue.inherit = false; queue.pending = [];
   });
   queue.tail = run.catch(() => { /* Row faults are the caller's to swallow. */ });
   return run;
@@ -49,7 +51,7 @@ function changeActivity($: EngineInterface, queue: ActivityQueue, epoch: number,
  * conversation still has in flight is refused. "retire" (session end with rows off) writes only over stored rows, so
  * a /clear with rows off has no state effect. Never queued behind a slow change; later changes wait on it. */
 function claimActivity($: EngineInterface, queue: ActivityQueue, mode: "keep" | "empty" | "retire"): Promise<void> {
-  queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep";
+  queue.value = undefined; queue.version = undefined; queue.inherit = mode === "keep"; queue.pending = [];
   const run = queue.claiming.then(async () => {
     if (mode === "keep") return;
     if (mode === "retire") {
@@ -301,7 +303,7 @@ export const register: Register = (on, options) => {
   // userConfig activityRows: "off" (default) | "on" (#9). Off registers nothing new and stores nothing.
   const activityOn = (options as { activityRows?: unknown } | undefined)?.activityRows === "on";
   let activitySeq = 0;
-  const activityQueue: ActivityQueue = { tail: Promise.resolve(), claiming: Promise.resolve(), epoch: () => uiEpoch };
+  const activityQueue: ActivityQueue = { tail: Promise.resolve(), claiming: Promise.resolve(), epoch: () => uiEpoch, pending: [] };
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;

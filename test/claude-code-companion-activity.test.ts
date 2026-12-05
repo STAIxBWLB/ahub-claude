@@ -355,3 +355,21 @@ test("a reload that keeps rows on keeps an error the old copy committed before t
   expect(after.activity().errors).toBe(1);
   expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"]]);
 });
+
+test("a first call refused across a reload is replayed at the next change over the old copy's committed outcome", async () => {
+  elements();
+  const before = await fake({ activityRows: "on" }); await before.dispatch("session.start", {});
+  let finish!: () => void, release!: () => void;
+  const held = new Promise<void>(resolve => { finish = resolve; });
+  const old = before.call("hub_send", 1400, async () => { await held; return { result: "x", text: "x", ref: "r", isError: true }; });
+  await before.settle();
+  const after = await fake({ activityRows: "on" }, before.state); await after.dispatch("session.start", {});
+  after.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
+  const first = after.call("hub_task_done", 1401, () => ({ result: "ok", text: "ok", ref: "r" }));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  finish(); await old; await before.settle();
+  release(); await first;
+  await after.call("hub_review", 1402, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(after.activity().errors).toBe(1);
+  expect(after.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "error"], ["hub_task_done", "returned"], ["hub_review", "returned"]]);
+});

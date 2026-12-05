@@ -15,7 +15,8 @@ const toolName = /^(?:mcp__agent-hub__|mcp__plugin_agent-hub_agent-hub__)(hub_re
 const anyHubTool = /^mcp__(?:agent-hub|plugin_agent-hub_agent-hub)__(hub_[a-z_]+)$/;
 export type HubToolState = "running" | "returned" | "error" | "interrupted";
 /** Closed metadata of a hub tool call: name, positive task id, requested verdict, up to 8 recipient ids. Never a body, note, path or output. */
-export interface HubToolMeta { tool: string; task?: number; verdict?: "approved" | "changes_requested"; to?: string[] }
+/** `toUnlisted`: a hub_send named recipients that are not shown (more than eight, or not plain IDs). */
+export interface HubToolMeta { tool: string; task?: number; verdict?: "approved" | "changes_requested"; to?: string[]; toUnlisted?: true }
 export function hubToolMeta(tool: unknown, input: unknown): HubToolMeta | undefined {
   const any = typeof tool === "string" ? anyHubTool.exec(tool) : null;
   if (!any || any[0] !== tool) return undefined;
@@ -25,7 +26,10 @@ export function hubToolMeta(tool: unknown, input: unknown): HubToolMeta | undefi
   const meta: HubToolMeta = { tool: name };
   if (["hub_review", "hub_task_done"].includes(name) && Number.isSafeInteger(source.id) && Number(source.id) > 0) meta.task = Number(source.id);
   if (name === "hub_review" && typeof source.verdict === "string" && (source.verdict === "approved" || source.verdict === "changes_requested")) meta.verdict = source.verdict;
-  if (name === "hub_send" && Array.isArray(source.to) && source.to.length > 0 && source.to.length <= 8 && source.to.every(compactId)) meta.to = [...source.to];
+  if (name === "hub_send" && Array.isArray(source.to) && source.to.length > 0) {
+    if (source.to.length <= 8 && source.to.every(compactId)) meta.to = [...source.to];
+    else meta.toUnlisted = true;
+  }
   return meta;
 }
 /** The one text function shared by compact rows and pane activity rows. */

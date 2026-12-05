@@ -389,3 +389,22 @@ test("a returned answer with deny: undefined stays returned", async () => {
   await host.call("hub_send", 1600, () => ({ result: "ok", text: "ok", ref: "r", deny: undefined }));
   expect(host.activity()).toMatchObject({ errors: 0, rows: [{ state: "returned" }] });
 });
+
+test("sends whose recipients are not shown never fold, with each other or with a broadcast", async () => {
+  const { hubToolMeta } = await import(new URL("../hooks/compact.tsx", import.meta.url).href);
+  const { openRow, closeRow, activityOf } = await import(activityModule);
+  const nine = Array.from({ length: 9 }, (_, i) => `peer${i}`), other = Array.from({ length: 9 }, (_, i) => `node${i}`);
+  let a = EMPTY;
+  for (const [n, to] of [[1, nine], [2, undefined], [3, other]] as const) {
+    a = openRow(a, hubToolMeta(P + "hub_send", to ? { to } : {}), `id${n}`, n);
+    a = closeRow(a, `id${n}`, "returned", n + 0.5);
+  }
+  expect(a.rows).toHaveLength(3);
+  expect(a.rows.some((row: any) => row.folded)).toBe(false);
+  expect(activityOf(a).rows.map((row: any) => row.toUnlisted)).toEqual([true, undefined, true]);
+});
+
+test("a stored row whose tool is not a string is dropped", async () => {
+  const { activityOf } = await import(activityModule);
+  expect(activityOf({ errors: 0, rows: [{ id: "a", tool: ["hub_send"], state: "returned", startedAt: 1 }] }).rows).toEqual([]);
+});

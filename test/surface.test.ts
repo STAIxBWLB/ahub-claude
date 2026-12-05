@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { joined, lex, pretty, tokenAt } from "./lex.ts";
+import { joined, lex, pretty, tokenAt, type Token } from "./lex.ts";
 
 // #10: surface.txt is the committed list of every host hook, $ call, state key and process the module uses.
 // The same list is derived from hooks/ here; any difference fails with its file:line. The scan reads tokens (test/lex.ts),
@@ -11,6 +11,21 @@ const ROOT = join(import.meta.dir, "..");
 export function hookSources(dir = join(ROOT, "hooks")): Map<string, string> {
   // Every .ts and .tsx file under hooks/, subfolders included, keyed by its path relative to hooks/.
   return new Map(readdirSync(dir, { recursive: true, encoding: "utf8" }).filter(name => /\.tsx?$/.test(name)).sort().map(name => [name, readFileSync(join(dir, name), "utf8")]));
+}
+/** Const strings a matcher may name: declared at the top level with a plain string, and the only declaration of
+ * that name anywhere in the file, so no inner scope can shadow what the ledger resolves. Name to string token. */
+export function topConstants(tokens: Token[]): Map<string, string> {
+  const declared = new Map<string, number>(), top = new Map<string, string>();
+  let depth = 0;
+  tokens.forEach((token, i) => {
+    if (token.text === "{") depth++;
+    if (token.text === "}") depth--;
+    const prev = tokens[i - 1]?.text;
+    if ((prev === "const" || prev === "let" || prev === "var") && /^[A-Za-z_$][\w$]*$/.test(token.text)) declared.set(token.text, (declared.get(token.text) ?? 0) + 1);
+    if (prev === "const" && depth === 0 && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
+      && (tokens[i + 3]?.text === ";" || tokens[i + 3]?.text === "as" && tokens[i + 4]?.text === "const")) top.set(token.text, tokens[i + 2]!.text);
+  });
+  return new Map([...top].filter(([name]) => declared.get(name) === 1));
 }
 // `$` as a whole token; tokens are joined by single spaces.
 const $ = String.raw`(?<![^ ])\$`;
@@ -27,8 +42,7 @@ export function surfaceSites(sources: Map<string, string>): Map<string, string> 
     const add = (entry: string, offset: number) => { if (!out.has(entry)) out.set(entry, `${name}:${tokenAt(tokens, starts, offset).line}`); };
     // A second registration of the same event and matcher is counted, like a second launch.
     // A matcher value named by a const string declared in hooks/ is written as that string, so changing the const shows.
-    const constants = new Map(tokens.flatMap((token, i) => tokens[i - 1]?.text === "const" && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
-      && (tokens[i + 3]?.text === ";" || tokens[i + 3]?.text === "as" && tokens[i + 4]?.text === "const") ? [[token.text, tokens[i + 2]!.text] as const] : []));
+    const constants = topConstants(tokens);
     for (const m of text.matchAll(/(?<![^ ])(?<!\. )on \( ("[\w.]+")(?: , (\{[^{}]*\}))?/g)) {
       const matcher = m[2]?.replace(/(: )([A-Za-z_$][\w$]*)(?= [,}])/g, (all, colon: string, name: string) => constants.has(name) ? `${colon}${constants.get(name)}` : all);
       const hook = `hook: ${JSON.parse(m[1]!)}${matcher ? pretty(matcher) : ""}`, seen = (launches.get(hook) ?? 0) + 1;
@@ -92,7 +106,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     const imports = tokens.flatMap((token, i) => (token.text === "import" || token.text === "from" || token.text === "require")
       && tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]?.string !== undefined
       // ... and names a .ts or .tsx file explicitly, so every imported module is one this scan reads.
-      && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$)).*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
+      && !(/^\.\/.*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!) && !tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!.split("/").includes(".."))
       && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
       ? [report(token.line, "import outside hooks/")] : []);
     const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")]
@@ -145,8 +159,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     // A hook matcher is a flat object: nested braces would hide a change from the ledger line.
     // A matcher value is a string literal or a const string declared plainly in the same file (const X = "..."), so the
     // ledger line spells the value the host matches.
-    const constants = new Set(tokens.flatMap((token, i) => tokens[i - 1]?.text === "const" && tokens[i + 1]?.text === "=" && tokens[i + 2]?.string !== undefined
-      && (tokens[i + 3]?.text === ";" || tokens[i + 3]?.text === "as" && tokens[i + 4]?.text === "const") ? [token.text] : []));
+    const constants = topConstants(tokens);
     const matchers = [...text.matchAll(/(?<![^ ])(?<!\. )on \( "[\w.]+" , \{/g)].flatMap(m => {
       const rest = text.slice(m.index + m[0].length), close = rest.indexOf("}"), open = rest.indexOf("{");
       if (open >= 0 && open < close) return [report(tokenAt(tokens, starts, m.index).line, "hook matcher not flat")];
@@ -234,7 +247,9 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const ID: string = "x"; on("ui.render", { component: "Pane", requestId: ID }, async () => {});', "hook matcher value not resolved"],
     ['const ws = new WebSocket("ws://x");', "fetch("],
     ["const v = <_Box>x</_Box>; setTimeout(() => {}, 1);", "setTimeout"], ["const w = n </div>; setTimeout(() => {}, 1);", "unclosed JSX"],
-    ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not resolved"]] as const) {
+    ['const requestId = "x"; on("ui.render", { component: "Pane", requestId }, async () => {});', "hook matcher value not resolved"],
+    ['import { x } from "./../helper.ts";', "import outside hooks/"],
+    ['const ID = "a"; function g() { const ID = "b"; return ID; } on("ui.render", { component: "Pane", requestId: ID }, async () => {});', "hook matcher value not resolved"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

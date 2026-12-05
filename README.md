@@ -1,6 +1,6 @@
 # Optional Claude Code hub companion
 
-C1-C3 of [#1338](https://github.com/STAIxBWLB/agent-hub/issues/1338), amended 2026-11-09. Support: **fixture_only**. All four native receipts: **NOT RUN**. Minimum supported version: **UNKNOWN**. Declared API provenance is Claude Code 2.1.319, not a supported or minimum-version promise. The separate [C0 contract](host-contract-v1.md) keeps all seven capability questions unproven or unsupported.
+C1-C3 of [#1338](https://github.com/STAIxBWLB/agent-hub/issues/1338), amended 2026-11-09. Support: **fixture_only**. All four native receipts: **NOT RUN**. Minimum supported version: **UNKNOWN**. Declared API provenance is Claude Code 2.1.337 (re-pinned from 2.1.319 in #4 R0; see [COMPATIBILITY.md](COMPATIBILITY.md)), not a supported or minimum-version promise. The separate [C0 contract](host-contract-v1.md) keeps all seven capability questions unproven or unsupported.
 
 # Repository
 

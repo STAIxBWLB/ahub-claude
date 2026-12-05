@@ -51,7 +51,8 @@ describe("R2 pane grouped by what each peer needs", () => {
     }
     expect(FIXES.offline).toBe("In a terminal: ahub up");
     expect(FIXES.unavailable_version).toContain(UPGRADE); expect(FIXES.missing_cli).toContain(UPGRADE);
-    expect(ONBOARDING.join(" ")).toContain("ahub init, then ahub up");
+    expect(ONBOARDING.join(" ")).toContain("ahub up, then /hub refresh");
+    expect(doctorLines({ state: "binding" }, {})[1]).toBe("ahub executable: not checked; the project binding was refused, possibly before any read.");
     expect(Object.keys(FIXES).sort()).toEqual(["binding", "missing_cli", "nonzero", "offline", "oversized", "stale", "timeout", "unavailable_version", "unknown", "unrecognized"]);
   });
   test("a hub older than the contract's since reads as unavailable_version (D5); a newer one and a pre-release of a newer one do not", () => {
@@ -136,7 +137,7 @@ describe("R3 /hub doctor and /hub help", () => {
 });
 
 describe("R2 pane keys on the registered module", () => {
-  async function mounted() {
+  async function mounted(ui: { panes?: () => Promise<unknown[]>; open?: () => Promise<unknown> } = {}) {
     const { register } = await import("../hooks/register.tsx");
     type Handler = (host: unknown, event: any, next: (event: any) => Promise<any>) => Promise<any>;
     const hooks = new Map<string, Handler>();
@@ -144,11 +145,11 @@ describe("R2 pane keys on the registered module", () => {
     let reading: Reading | undefined, runs = 0;
     const logged: string[] = [];
     const host = {
-      session: { root: async () => root }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
+      session: { root: async () => root, version: async () => ({ version: "2.1.337" }) }, fs: { stat: async () => ({ kind: "dir", realPath: root }) },
       process: { run: async () => { runs++; return { stdout: JSON.stringify(raw({ a: peer("idle") })), stderr: "", exitCode: 0, isStdoutTruncated: false, isStderrTruncated: false }; } },
       command: { register: async () => {} },
       state: { set: async (_ref: unknown, value: Reading) => { reading = value; }, get: async (ref: { key: string }) => ({ value: ref.key === "reading" ? reading : undefined, version: 0 }) },
-      ui: { panes: async () => [], open: async () => ({ isPlaced: true }), close: async () => {}, resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), log: (text: string) => { logged.push(text); } },
+      ui: { panes: async () => [], open: async () => ({ isPlaced: true }), close: async () => {}, resolve: () => ({ Box: "Box", Text: "Text", Button: "Button" }), log: (text: string) => { logged.push(text); }, ...ui },
     };
     const invoke = (name: string, event: any) => hooks.get(name)!(host, event, async passed => passed);
     const previousH = Object.getOwnPropertyDescriptor(globalThis, "h");
@@ -161,6 +162,18 @@ describe("R2 pane keys on the registered module", () => {
     };
     return { invoke, buttons, logged, runs: () => runs, restore };
   }
+  test("doctor reports the pane's placement as the host has it now, not the open's earlier answer", async () => {
+    let panes: unknown[] = [];
+    const m = await mounted({ panes: async () => panes, open: async () => ({ isPlaced: false, reason: "terminal narrower than 144 columns" }) });
+    try {
+      const run = (args: string) => m.invoke("command.run", { args, origin: { kind: "composer" } }).then((r: { text: string }) => r.text);
+      expect(await run("")).toContain("The pane is not shown yet: terminal narrower than 144 columns");
+      panes = [{ id: "agent-hub", title: "agent-hub", isShown: false, isFocused: false, isPlaced: false }];
+      expect(await run("doctor")).toContain("Pane: not shown: terminal narrower than 144 columns.");
+      panes = [{ id: "agent-hub", title: "agent-hub", isShown: true, isFocused: false, isPlaced: true }];
+      expect(await run("doctor")).toContain("Pane: no placement problem reported.");
+    } finally { m.restore(); }
+  });
   for (const surface of ["terminal", "desktop"] as const) test(`${surface}: r refreshes once, c logs the console command, h logs help; after exit no key acts`, async () => {
     const m = await mounted();
     try {

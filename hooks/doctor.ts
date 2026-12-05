@@ -13,7 +13,7 @@ export const HELP = [
   "/hub help: this text.",
   "Pane keys while the pane has focus: r refresh, c console command, h help.",
   "It never approves, assigns, completes, settles, sends, resolves, retries, stops, upgrades or starts anything, and never changes what the model reads.",
-  "Only your own typed command or key press reads the hub, once; nothing runs on a timer.",
+  "The hub is read once at session start, after each of your turns and after a hub tool call, and on your /hub command or r key; nothing runs on a timer.",
 ];
 
 const reached = (r: Reading) => ["running", "partial", "stale", "unavailable_version"].includes(r.state);
@@ -22,7 +22,7 @@ const version = /^\d+\.\d+\.\d+(?:[-+][a-zA-Z0-9.-]+)?$/;
 /** One line per check, each failing one with its fix. */
 export function doctorLines(r: Reading, facts: HostFacts): string[] {
   const out = ["Hub doctor:"];
-  out.push(r.state === "missing_cli" ? `ahub executable: not found. Fix: ${FIXES.missing_cli}` : r.state === "unknown" ? "ahub executable: unknown; the read failed for a reason the companion cannot name. Fix: /hub refresh; if it repeats, run ahub version in a terminal." : "ahub executable: found.");
+  out.push(r.state === "missing_cli" ? `ahub executable: not found. Fix: ${FIXES.missing_cli}` : r.state === "binding" ? "ahub executable: not checked; the project binding was refused, possibly before any read." : r.state === "unknown" ? "ahub executable: unknown; the read failed for a reason the companion cannot name. Fix: /hub refresh; if it repeats, check in a terminal that the ahub executable runs." : "ahub executable: found.");
   if (r.state === "offline") out.push(`Hub: not running for this project. Fix: ${FIXES.offline}`);
   else if (reached(r)) out.push("Hub: running.");
   else if (r.state !== "missing_cli" && r.state !== "binding") out.push(`Hub read: ${SENTENCES[r.state]}${FIXES[r.state] ? ` Fix: ${FIXES[r.state]}` : ""}`);

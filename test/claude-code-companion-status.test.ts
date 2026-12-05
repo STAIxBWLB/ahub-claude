@@ -304,7 +304,7 @@ describe("#8 per-peer context occupancy", () => {
   const withContext = (context: unknown) => ({ ...status, peers: { claude: { ...status.peers.claude, ...(context === undefined ? {} : { context }) } } });
   const peerLine = (reading: Reading) => lines(reading, reading.fetchedAt!).find(line => /^\S claude: /.test(line))!;
   test("a fresh reading renders a whole percent with ! from 70% and !! from 90% (AC1)", () => {
-    for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0.145, "; ctx 15%;"], [0.285, "; ctx 29%;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
+    for (const [used, text] of [[0.74, "; ctx 74% !;"], [0.91, "; ctx 91% !!;"], [0.4, "; ctx 40%;"], [0.7, "; ctx 70% !;"], [0.9, "; ctx 90% !!;"], [0.699, "; ctx 70%;"], [0.899, "; ctx 90% !;"], [0.699999999999, "; ctx 70%;"], [0.899999999999, "; ctx 90% !;"], [0.746, "; ctx 75% !;"], [0.29, "; ctx 29%;"], [0.995, "; ctx 100% !!;"], [0.145, "; ctx 15%;"], [0.285, "; ctx 29%;"], [0.144999999, "; ctx 14%;"], [0.0000001, "; ctx 0%;"], [0, "; ctx 0%;"], [1, "; ctx 100% !!;"]] as const) {
       const reading = projectReading(withContext({ used, freshness: "fresh" }), binding, 100);
       expect(reading.peers![0]!.contextUsed).toBe(Number(/ctx (\d+)%/.exec(text)![1]));
       expect(peerLine(reading)).toContain(text);

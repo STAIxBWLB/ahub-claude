@@ -48,7 +48,13 @@ function createController($: EngineInterface, selected: { root: string; placemen
     hostFacts: async () => {
       let claudeCode: string | undefined;
       try { claudeCode = note((await $.session.version()).version); } catch { /* An older host without session.version: unknown stays unknown. */ }
-      return { claudeCode, paneNote: selected.placement };
+      // The host keeps an unplaced pane open and seats it later (a wider terminal, the person's open): ask it now, not the cached answer.
+      let paneNote = selected.placement;
+      try {
+        const pane = (await $.ui.panes()).find(row => row.id === PANE);
+        paneNote = !pane ? undefined : pane.isPlaced === false ? selected.placement ?? "it waits undrawn" : undefined;
+      } catch { /* An older host without panes(): the open's answer stands. */ }
+      return { claudeCode, paneNote };
     },
   });
 }

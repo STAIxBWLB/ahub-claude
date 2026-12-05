@@ -61,7 +61,9 @@ export function projectReading(raw: unknown, binding: Binding, fetchedAt: number
       // The percent is rounded for display; the marks come from the fraction itself, so 0.699 shows "ctx 70%" with no mark.
       const context = object(peer.context) ? peer.context : undefined;
       if (context?.freshness === "fresh" && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0 && context.used <= 1) {
-        row.contextUsed = Math.round(Number((context.used * 100).toFixed(6)));
+        // Shift the decimal in the number's own spelling: 0.145 is 14.5 and rounds up, 0.144999999 stays below (a product in binary would not).
+        const shifted = Number(`${context.used}e2`);
+        row.contextUsed = Math.round(Number.isFinite(shifted) ? shifted : context.used * 100);
         if (context.used >= 0.9) row.contextMark = "!!"; else if (context.used >= 0.7) row.contextMark = "!";
       }
       return row;
@@ -104,7 +106,7 @@ export const FIXES: Partial<Record<State, string>> = {
 };
 export const ONBOARDING = [
   "agent-hub lets coding agents in this project message each other and share a task board; this pane shows its state.",
-  "To set it up, in a terminal in this project: ahub init, then ahub up, then /hub refresh here. More: https://github.com/STAIxBWLB/ahub-claude#readme",
+  "To set it up, follow https://github.com/STAIxBWLB/ahub-claude#readme, start it in a terminal with ahub up, then /hub refresh here.",
 ];
 export type Row = { text: string; tone?: "warning" | "dim" | "heading" };
 const GROUPS = [["Needs you", ">"], ["Working", "*"], ["Idle", "-"], ["Paused", "="], ["Offline", "x"], ["Unknown", "?"]] as const;

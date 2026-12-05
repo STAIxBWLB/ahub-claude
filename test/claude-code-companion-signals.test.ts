@@ -43,6 +43,7 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
   const argv: string[][] = [], statuses: (string | undefined)[] = [], raised: string[] = [], cleared: string[] = [];
   const messages: string[] = [];
   const values = new Map<string, unknown>();
+  let processGate: Promise<void> | undefined;
   let processError: Error | undefined, drawing = false, refuseSignals = false, statusGate: Promise<void> | undefined;
   const writes: string[] = [];
   let payload: unknown = { cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "idle", attached: true, needsReview: 1 } }, tasks: { in_review: 1 } };
@@ -52,6 +53,7 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
     fs: { stat: async () => ({ kind: "dir", realPath: root }) },
     process: { run: async (args: string[]) => {
       argv.push(args);
+      await processGate;
       if (processError) throw processError;
       return { stdout: JSON.stringify(payload), stderr: "", exitCode: 0 };
     } },
@@ -78,6 +80,7 @@ function fixture(options: Record<string, string>, send: () => boolean | Promise<
     argv, statuses, raised, cleared, messages, writes,
     refuseSignals: (refuse: boolean) => { refuseSignals = refuse; },
     holdStatus: (gate: Promise<void> | undefined) => { statusGate = gate; },
+    holdProcess: (gate: Promise<void> | undefined) => { processGate = gate; },
     reload,
     failProcess: (error: Error) => { processError = error; },
     reading: () => values.get("reading") as Reading | undefined,
@@ -167,28 +170,29 @@ test("a notification sent during session exit is cancelled when the send complet
   expect(host.cleared).toEqual(["held:codex"]);
 });
 
-test("an unsent notification is retried on the next fresh reading", async () => {
+test("a send no host took is not repeated: the person's Notification hooks already ran", async () => {
   const originalNow = Date.now;
-  let now = 100000, attempts = 0;
+  let now = 100000;
   try {
     Date.now = () => now;
-    const host = fixture(enabled, () => ++attempts > 1);
-    await host.invoke("session.start");
-    now += 1000;
-    await host.invoke("turn.complete");
-    expect(host.raised).toEqual(["held:codex", "held:codex"]);
-    now += 1000;
-    await host.invoke("turn.complete");
-    expect(host.raised).toHaveLength(2);
+    for (const send of [() => false, () => { throw new Error("write failed"); }]) {
+      const host = fixture(enabled, send);
+      await host.invoke("session.start"); await host.settle();
+      now += 1000;
+      await host.invoke("turn.complete"); await host.settle();
+      expect(host.raised).toEqual(["held:codex"]);
+    }
   } finally { Date.now = originalNow; }
 });
 
 test("configuration reload retains sent signals and turning both settings off clears them", async () => {
   const host = fixture(enabled);
-  await host.invoke("session.start");
+  await host.invoke("session.start"); await host.settle();
   host.reload(enabled);
-  await host.invoke("session.start");
+  await host.invoke("session.start"); await host.settle();
   expect(host.raised).toEqual(["held:codex"]);
+  // A reload is a settings change: its session.start applies the settings to the fresh reading and reads nothing.
+  expect(host.argv).toHaveLength(1);
   host.reload({});
   const before = host.argv.length;
   await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: true } });
@@ -271,7 +275,7 @@ test("doctor points a missing configured executable back to ahubPath", async () 
 
 test("the band never writes state; a status line it retires is recorded by the next event", async () => {
   const host = fixture({ statusLine: "summary" });
-  await host.invoke("session.start");
+  await host.invoke("session.start"); await host.settle();
   host.age();
   const before = host.writes.length;
   await host.invoke("AbovePrompt", { surface: "terminal", props: { hasSurvey: false } });
@@ -414,4 +418,40 @@ test("a fact that rises again while its cancellation is pending is raised again"
     release(true); await host.settle();
     expect(host.raised).toEqual(["held:codex", "held:codex"]);
   } finally { Date.now = originalNow; }
+});
+
+test("a read that finishes after a reload turned signals off neither shows nor raises anything", async () => {
+  const originalNow = Date.now;
+  let now = 100000, release!: () => void;
+  try {
+    Date.now = () => now;
+    const host = fixture(enabled);
+    await host.invoke("session.start"); await host.settle();
+    host.replace({ cwd: root, projectId: "fixture", version: "0.52.0", peers: { codex: { state: "paused", paused: "budget: retained", needsReview: 1 } }, tasks: {} });
+    host.holdProcess(new Promise<void>(resolve => { release = resolve; }));
+    now += 1000;
+    const oldTurn = host.invoke("turn.complete");
+    await host.settle();
+    host.holdProcess(undefined);
+    host.reload({});
+    await host.invoke("session.start"); await host.settle();
+    const statuses = host.statuses.length;
+    release(); await oldTurn; await host.settle();
+    expect(host.raised).toEqual(["held:codex"]);
+    expect(host.statuses).toHaveLength(statuses);
+  } finally { Date.now = originalNow; }
+});
+
+test("a send held across a reload and a real exit is taken back when it goes out", async () => {
+  const pending: ((sent: boolean) => void)[] = [];
+  const host = fixture(enabled, () => new Promise<boolean>(resolve => { pending.push(resolve); }));
+  await host.invoke("session.start"); await host.settle();
+  host.reload(enabled);
+  await host.invoke("session.start"); await host.settle();
+  // The new activation cannot know of the old activation's pending send, so it raises the fact as well.
+  expect(pending).toHaveLength(2);
+  await host.invoke("session.end", { reason: "exit" }); await host.settle();
+  for (const finish of pending) finish(true);
+  await host.settle();
+  expect(host.cleared).toEqual(["held:codex", "held:codex"]);
 });

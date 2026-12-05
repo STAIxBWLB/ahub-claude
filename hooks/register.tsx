@@ -30,6 +30,13 @@ type SentSignals = { notified: string[]; showingStatus: boolean };
 type SessionSignals = {
   epoch(): number;
   active(): boolean;
+  /** This activation's claim in $.state, one more than the last at each session.start: a settings reload starts a new
+   * activation and raises no session.end, so an older one that finds a higher claim stops (fenced) and takes back
+   * what it sends afterwards. 0 until claimed. */
+  owner: number;
+  fenced?: boolean;
+  /** Set when the session exits or unloads (not on /clear): written with the signals so a fenced activation knows. */
+  ended?: boolean;
   /** This activation's bookkeeping, the authority while it runs; $.state only carries it across a settings reload. */
   sent?: SentSignals;
   /** The bookkeeping as last written to $.state. */
@@ -42,7 +49,25 @@ type SessionSignals = {
   revoke: Set<string>;
 };
 
-const record = (sent: SentSignals) => JSON.stringify({ notified: sent.notified, showingStatus: sent.showingStatus });
+const record = (signals: SessionSignals, sent: SentSignals) => JSON.stringify({ notified: sent.notified, showingStatus: sent.showingStatus, owner: signals.owner, ...(signals.ended ? { ended: true } : {}) });
+
+/** A fenced activation's send that went out: the owner picks the key up at its next reconcile, or, once the session
+ * has ended, nobody will, so it is taken back here. */
+async function handOver($: EngineInterface, key: string): Promise<void> {
+  const { value } = await $.state.get(SIGNALS);
+  if (!value || value.ended) { await $.ui.cancelNotify(key); return; }
+  if (!value.notified.includes(key)) await $.state.set(SIGNALS, { ...value, notified: [...value.notified, key] });
+}
+
+/** True once another activation owns the signals; checked against $.state, which outlives the module. */
+async function fenced($: EngineInterface, signals: SessionSignals): Promise<boolean> {
+  if (signals.fenced) return true;
+  try {
+    const { value } = await $.state.get(SIGNALS);
+    if ((value?.owner ?? 0) > signals.owner) signals.fenced = true;
+  } catch { /* Unknown: not fenced. */ }
+  return signals.fenced === true;
+}
 
 async function sentSignals($: EngineInterface, signals: SessionSignals): Promise<SentSignals> {
   if (signals.sent) return signals.sent;
@@ -50,7 +75,7 @@ async function sentSignals($: EngineInterface, signals: SessionSignals): Promise
   // Checked again after the read: a concurrent caller may have loaded and changed it meanwhile.
   if (!signals.sent) {
     signals.sent = { notified: value?.notified ? [...value.notified] : [], showingStatus: value?.showingStatus === true };
-    signals.saved = record(signals.sent);
+    signals.saved = JSON.stringify({ notified: signals.sent.notified, showingStatus: signals.sent.showingStatus, owner: value?.owner ?? 0 });
   }
   return signals.sent;
 }
@@ -58,18 +83,30 @@ async function sentSignals($: EngineInterface, signals: SessionSignals): Promise
 /** Best effort, and only when changed: a refused write leaves memory the authority, and the next event writes again.
  * Never from ui.render, where the host refuses it. */
 async function persistSignals($: EngineInterface, signals: SessionSignals): Promise<void> {
-  const next = signals.sent && record(signals.sent);
-  if (!next || next === signals.saved) return;
+  const next = signals.sent && record(signals, signals.sent);
+  if (!next || next === signals.saved || await fenced($, signals)) return;
   try { await $.state.set(SIGNALS, JSON.parse(next)); signals.saved = next; } catch { /* Written by the next event. */ }
+}
+
+/** Takes the signals over from any earlier activation of this session (see SessionSignals.owner). */
+async function claimSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals): Promise<void> {
+  if (signals.owner) return;
+  const { value } = await $.state.get(SIGNALS);
+  // Nothing to take over and nothing to show: no state is written at all.
+  if (value === undefined && settings.statusLine === "off" && settings.notify === "off") return;
+  await sentSignals($, signals);
+  signals.owner = (value?.owner ?? 0) + 1;
+  await persistSignals($, signals);
 }
 
 async function reconcileSignals($: EngineInterface, settings: SignalSettings, signals: SessionSignals, reading: Reading, root: string, epoch: number): Promise<void> {
   const generation = ++signals.generation;
-  const live = () => signals.active() && signals.epoch() === epoch;
+  const live = () => signals.active() && signals.epoch() === epoch && !signals.fenced;
   const current = () => live() && signals.generation === generation;
   const sent = await sentSignals($, signals);
-  if (settings.notify === "off") {
-    // A send the activation before a settings reload finished afterwards is recorded only in $.state: take it back too.
+  if (await fenced($, signals)) return;
+  {
+    // A send the activation before a settings reload finished afterwards is handed over in $.state: adopt it.
     try {
       const { value } = await $.state.get(SIGNALS), seen: string[] = signals.saved ? JSON.parse(signals.saved).notified : [];
       // Only keys another activation wrote since this one last read or wrote $.state.
@@ -107,12 +144,14 @@ async function reconcileSignals($: EngineInterface, settings: SignalSettings, si
     if (!current()) break;
     if (signals.sending.has(key)) continue;
     signals.sending.add(key);
+    // Recorded however the send ends, even superseded: the person's Notification hooks ran first and must not run
+    // again for an unchanged fact, whether a host then took it (isSent), had none, or the write failed.
+    try { await $.ui.notify(notificationText(key), { title: "agent-hub", key }); } catch { /* Recorded all the same. */ }
     try {
-      // Recorded even when superseded: the notification is out either way.
-      if ((await $.ui.notify(notificationText(key), { title: "agent-hub", key }))?.isSent) {
-        if (signals.revoke.delete(key) || !live()) await $.ui.cancelNotify(key); else sent.notified.push(key);
-      }
-    } catch { /* Not sent: a later fresh reading raises it again. */ } finally { signals.sending.delete(key); signals.revoke.delete(key); }
+      if (await fenced($, signals)) await handOver($, key);
+      else if (signals.revoke.delete(key) || !live()) await $.ui.cancelNotify(key);
+      else sent.notified.push(key);
+    } catch { /* A host that refuses the cancel holds nothing to retry. */ } finally { signals.sending.delete(key); signals.revoke.delete(key); }
   }
   if (live()) await persistSignals($, signals);
 }
@@ -131,8 +170,9 @@ async function retireSignals($: EngineInterface, settings: SignalSettings, signa
 /** Awaited by session.end, which the host bounds (1.5 s for the hook and its $ waits) and after which an unloaded
  * plugin's $ stops answering. The status line goes first; cancellation works on a snapshot, so a publish after /clear
  * keeps what it records meanwhile. */
-async function clearSignals($: EngineInterface, signals: SessionSignals): Promise<void> {
+async function clearSignals($: EngineInterface, signals: SessionSignals, ended: boolean): Promise<void> {
   const generation = ++signals.generation;
+  if (ended) signals.ended = true;
   for (const key of signals.sending) signals.revoke.add(key);
   const sent = await sentSignals($, signals);
   if (sent.showingStatus) {
@@ -209,10 +249,19 @@ export const register: Register = (on, options) => {
   let controller: CompanionController | undefined;
   const selected: { root: string; placement?: string } = { root: "" };
   let uiEpoch = 0, uiActive = true;
-  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, generation: 0, sending: new Set(), revoke: new Set() };
+  const signals: SessionSignals = { epoch: () => uiEpoch, active: () => uiActive, owner: 0, generation: 0, sending: new Set(), revoke: new Set() };
   on("session.start", async ($, e, next) => {
     await $.command.register({ name: "hub", description: "Read-only hub pane: /hub, /hub refresh, /hub console, /hub doctor, /hub help" });
-    await (controller ??= createController($, selected, settings, signals)).event("session.start");
+    controller ??= createController($, selected, settings, signals);
+    try { await claimSignals($, settings, signals); } catch { /* Unclaimed signals still work; only reload fencing is lost. */ }
+    const { value: held } = await $.state.get(READING);
+    if (held === undefined || !freshReading(held, Date.now())) await controller.event("session.start");
+    else {
+      // A fresh reading already in this session means a reload (a settings change): apply the new settings, never read.
+      try { selected.root ||= await realRoot($); } catch { /* The next read binds it. */ }
+      // Not awaited, as after a read: a notification that never settles must not hold the start open.
+      reconcileSignals($, settings, signals, held, selected.root, uiEpoch).catch(() => { /* Optional signals cannot replace the start. */ });
+    }
     return next(e);
   });
   on("command.run", { command: "hub" }, async ($, e) => {
@@ -238,7 +287,7 @@ export const register: Register = (on, options) => {
     uiEpoch++;
     if (e.reason === "clear") controller?.clearSession();
     else { controller?.disable(); uiActive = false; }
-    try { await clearSignals($, signals); } catch { /* Optional signal cleanup cannot replace the session end. */ }
+    try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     try {
       const held = await $.state.get(COMPACT);
       if (compactIds(held.value?.expandedIds).length) await $.state.set(COMPACT, { expandedIds: [] });

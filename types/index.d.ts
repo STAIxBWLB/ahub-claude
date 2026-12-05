@@ -10,5 +10,5 @@ export type AgentHubCompanionReading = {
   missing?: string[];
 };
 declare module "claude-code" {
-  interface PluginState { "agent-hub-companion": { reading: AgentHubCompanionReading; compactRows: { expandedIds: string[] }; signals: { notified: string[]; showingStatus: boolean } } }
+  interface PluginState { "agent-hub-companion": { reading: AgentHubCompanionReading; compactRows: { expandedIds: string[] }; signals: { notified: string[]; showingStatus: boolean; owner?: number; ended?: true } } }
 }

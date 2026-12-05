@@ -52,7 +52,9 @@ export function lex(input: string): Token[] {
       line += source.slice(i, stop).split("\n").length - 1; i = stop; continue;
     }
     // "<" where an operand is expected, before a name or ">", opens a JSX element (or fragment).
-    if (c === "<" && !operandEnds() && /[\p{ID_Start}>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
+    // A generic arrow (<T,>(x) => x, <T extends U>(x) => x) is a type parameter list, not an element.
+    const generic = /^<\s*[\p{ID_Start}$_][\p{ID_Continue}$]*\s*(?:,|extends\b)/u.test(source.slice(i, i + 200));
+    if (c === "<" && !generic && !operandEnds() && /[\p{ID_Start}>]/u.test(source[i + 1] ?? "")) { stack.push("tag"); push("<", line); i++; continue; }
     // ">" ends a tag: an opening tag not self-closed ("/>") starts its children's text.
     if (c === ">" && (stack.at(-1) === "tag" || stack.at(-1) === "ctag")) {
       const opening = stack.pop() === "tag" && out.at(-1)?.text !== "/";
@@ -101,6 +103,8 @@ export function lex(input: string): Token[] {
     if (punct === ")" && parens.pop()) { push(")C", line); i++; continue; }
     push(punct, line); i += punct.length;
   }
+  // An element still open at the end means the lexer misread something as JSX: say so, rather than hide what followed.
+  if (stack.some(kind => kind === "tag" || kind === "ctag" || kind === "text")) push("JSX!", line);
   return out;
 }
 

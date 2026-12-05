@@ -94,7 +94,8 @@ export function forbidden(sources: Map<string, string>): string[] {
       && !/^\.\/(?!.*(?:^|\/)\.\.(?:\/|$)).*\.tsx?$/.test(tokens[i + (tokens[i + 1]?.text === "(" ? 2 : 1)]!.string!)
       && !(tokens[i + 1]?.string === "claude-code" && tokens.slice(Math.max(0, i - 12), i).some(t => t.text === "type"))
       ? [report(token.line, "import outside hooks/")] : []);
-    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")] : []);
+    const unterminated = tokens.flatMap(token => token.unterminated ? [report(token.line, "unterminated string")]
+      : token.text === "JSX!" ? [report(token.line, "unclosed JSX")] : []);
     // A dynamic import or require takes one plain string literal, so the specifier rule below always sees it.
     const dynamic = tokens.flatMap((token, i) => (token.text === "import" || token.text === "require") && tokens[i + 1]?.text === "("
       && !(tokens[i + 2]?.string !== undefined && tokens[i + 3]?.text === ")") ? [report(token.line, "import outside hooks/")] : []);
@@ -218,7 +219,8 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ["const m = await import(`./${name}.js`);", "import outside hooks/"], ["const m = await import(spec);", "import outside hooks/"],
     ["const t = <Text>a // b {setTimeout(() => {}, 1)}</Text>;", "setTimeout"], ["const t = <Text>a /* b {setTimeout(() => {}, 1)} */</Text>;", "setTimeout"],
     ['const t = <Text>"a {setTimeout(() => {}, 1)} b"</Text>;', "setTimeout"], ["const u = 'open;", "unterminated string"],
-    ['const v = <Box><Text>x</Text>{setInterval(() => {}, 1)}</Box>;', "setInterval"]] as const) {
+    ['const v = <Box><Text>x</Text>{setInterval(() => {}, 1)}</Box>;', "setInterval"],
+    ["const id = <T,>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const id = <T extends string>(x: T) => x; setTimeout(() => {}, 1);", "setTimeout"], ["const z = <Q", "unclosed JSX"]] as const) {
     const line = lastLine(extra) + (extra.startsWith("/*") ? 1 : 0), text = added(extra).get("status.ts")!.split("\n")[line - 1]!.trim();
     expect(forbidden(added(extra)), extra).toContain(`status.ts:${line}: ${expected}: ${text}`);
   }

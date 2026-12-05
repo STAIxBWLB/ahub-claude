@@ -171,7 +171,7 @@ export function forbidden(sources: Map<string, string>): string[] {
     // the whole first argument of $.state.<member>(.
     const familyMember = (start: number) => {
       const t = (k: number) => tokens[start + k]?.text ?? "";
-      const head = ["{", "plugin", ":", null, ",", "key", ":", "*", ",", "id", ":"].every((want, k) => want === null || (want === "*" ? /^[A-Za-z][\w-]*$/.test(tokens[start + k]?.string ?? "") : t(k) === want));
+      const head = tokens[start + 3]?.string === "agent-hub-companion" && ["{", "plugin", ":", null, ",", "key", ":", "*", ",", "id", ":"].every((want, k) => want === null || (want === "*" ? /^[A-Za-z][\w-]*$/.test(tokens[start + k]?.string ?? "") : t(k) === want));
       const name = /^[A-Za-z_]\w*$/.test(t(11)) && !tokens[start + 11]?.string;
       return head && name && (t(12) === "}" || (t(12) === "." && t(13) === "id" && t(14) === "}"));
     };
@@ -259,6 +259,7 @@ test("the scan catches an added hook, call, state key, timer, store and env read
     ['const K = { key: "extra", plugin: "agent-hub-companion" };', "state reference not canonical"],
     ['await $.state.get({ plugin: "agent-hub-companion", key: "activity", id: `x${y}` });', "state reference not canonical"],
     ['await $.state.get({ plugin: "agent-hub-companion", key: "activity", id: log.id, extra: 1 });', "state reference not canonical"],
+    ['await $.state.set({ plugin: "other-plugin", key: "activity", id: log.id }, x);', "state call without a listed reference"],
     ['const K = { ...READING, key: "extra" };', "state reference spread"], ['$?. /* c */ ["env"].get(x);', "computed $[...]"],
     ['$?.\n  ["env"].get(x);', "computed $[...]"], ["($).env.get(x);", "host access not canonical"], ["const h = $; h.env.get(x);", "host access not canonical"],
     ["await ($.process.run)([call.executable, ...call.argv], {});", "host access not canonical"], ["evil($, x);", "host access not canonical"],

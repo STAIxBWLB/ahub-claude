@@ -14,17 +14,31 @@ const COMPACT = { plugin: "agent-hub-companion", key: "compactRows" } as const;
 /** Rows (#9): one member of the `activity` family per plugin copy and conversation. The copy keeps its rows in memory
  * and writes them whole to its own member, one write at a time, never reading a member back: no older copy (before a
  * reload) and no retired conversation (before /clear) ever writes the member the pane reads. */
-type ActivityLog = { id: string; value: Activity; tail: Promise<void>; retired?: true };
-const freshLog = (copy: string, epoch: number): ActivityLog => ({ id: `${copy}.${epoch}`, value: EMPTY, tail: Promise.resolve() });
-/** Applies `change` in memory and queues a write of the whole list (the latest at write time, so a failed write is
- * healed by the next one). A retired log takes no change. */
+type ActivityLog = { id: string; value: Activity; writing?: Promise<void>; dirty?: boolean; retired?: true };
+const freshLog = (copy: string, epoch: number): ActivityLog => ({ id: `${copy}.${epoch}`, value: EMPTY });
+/** Applies `change` in memory and writes the whole list. A retired log takes no change. */
 function changeActivity($: EngineInterface, log: ActivityLog, change: (activity: Activity) => Activity): Promise<void> {
   if (log.retired) return Promise.resolve();
   const after = change(log.value);
   if (after === log.value) return Promise.resolve();
   log.value = after;
-  const run = log.tail.then(async () => { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); });
-  log.tail = run.catch(() => { /* The next change writes the whole list again. */ });
+  return flushActivity($, log);
+}
+/** At most one write in flight per log, and at most one more owed: changes made meanwhile only mark the list dirty,
+ * and the write in flight writes the latest list again when it settles. A failed write is healed by the next. A write
+ * that never settles holds no queue: later changes just keep the list in memory. */
+function flushActivity($: EngineInterface, log: ActivityLog): Promise<void> {
+  if (log.writing) { log.dirty = true; return log.writing; }
+  const run = (async () => {
+    // The flag is cleared in the same step as the last dirty check, so no change can mark it in between and be lost.
+    try {
+      do {
+        log.dirty = false;
+        try { await $.state.set({ plugin: "agent-hub-companion", key: "activity", id: log.id }, log.value); } catch { /* The next change writes the whole list again. */ }
+      } while (log.dirty);
+    } finally { log.writing = undefined; }
+  })();
+  log.writing = run;
   return run;
 }
 
@@ -339,11 +353,11 @@ export const register: Register = (on, options) => {
     else { controller?.disable(); uiActive = false; }
     try { await clearSignals($, signals, e.reason !== "clear"); } catch { /* Optional signal cleanup cannot replace the session end. */ }
     if (activityOn) {
-      // The next conversation starts on a fresh member; the retired one is emptied after its queued writes, unawaited.
+      // The next conversation starts on a fresh member; the retired one is emptied by its own writer, unawaited.
       const retired = activityLog;
       activityLog = freshLog(copy, uiEpoch);
       retired.value = EMPTY; retired.retired = true;
-      retired.tail.then(() => $.state.set({ plugin: "agent-hub-companion", key: "activity", id: retired.id }, EMPTY)).catch(() => { /* The pane no longer reads it. */ });
+      flushActivity($, retired).catch(() => { /* The pane no longer reads it. */ });
     }
     try {
       const held = await $.state.get(COMPACT);

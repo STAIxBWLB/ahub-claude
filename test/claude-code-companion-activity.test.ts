@@ -24,7 +24,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
   const on = (name: string, matcher: any, handler?: Handler) => hooks.push({ name, ...(handler ? { matcher } : {}), handler: handler ?? matcher });
   const { register } = await import(new URL("../hooks/register.tsx", import.meta.url).href); register(on, options);
   const state = shared ?? new Map<string, { value: any; version: number }>(), runs: unknown[] = [];
-  let failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined;
+  let failState = false, activityGate: Promise<void> | undefined, setGate: Promise<void> | undefined, activitySets = 0;
   const keyOf = (ref: any) => `${ref.plugin}.${ref.key}${ref.id === undefined ? "" : `#${ref.id}`}`;
   // The member this copy wrote last: its current conversation's rows, or the emptied one it just retired.
   let lastActivity: string | undefined;
@@ -36,6 +36,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     state: {
       get: async (ref: any) => { if (ref.key === "activity") await activityGate; if (failState && ref.key === "activity") throw new Error("state fault"); const f = state.get(keyOf(ref)); return { value: f ? structuredClone(f.value) : undefined, version: f?.version ?? 0 }; },
       set: async (ref: any, value: unknown, o?: { ifVersion?: number }) => {
+        if (ref.key === "activity") activitySets++;
         if (ref.key === "activity" && setGate) { const gate = setGate; setGate = undefined; await gate; }
         if (failState && ref.key === "activity") throw new Error("state fault");
         const k = keyOf(ref), v = state.get(k)?.version ?? 0;
@@ -65,7 +66,7 @@ async function fake(options: Record<string, unknown>, shared?: Map<string, { val
     try { return await dispatch("tool.call", { tool: P + tool, tool_use_id: `toolu_${n}`, ...structuredClone(PRIVATE_INPUTS[tool] ?? {}), ...extra }, core); } finally { await settle(); }
   };
   const pane = async () => texts(await dispatch("ui.render", { surface: "terminal", component: "Pane", requestId: "agent-hub", props: {} }, () => null));
-  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; } };
+  return { hooks, state, runs, dispatch, call, pane, activity: () => (lastActivity === undefined ? undefined : state.get(lastActivity)?.value), fail: (v: boolean) => { failState = v; }, settle, holdActivity: (gate: Promise<void> | undefined) => { activityGate = gate; }, holdNextSet: (gate: Promise<void>) => { setGate = gate; }, activitySets: () => activitySets };
 }
 
 test("AC1: one row per main-loop hub call with closed metadata only; private fields never reach state or pane", async () => {
@@ -322,4 +323,17 @@ test("a failed row write is healed by the next one, which writes the whole list"
   await host.call("hub_task_done", 1202, () => ({ result: "ok", text: "ok", ref: "r" }));
   expect(host.activity().errors).toBe(1);
   expect(host.activity().rows.map((row: any) => [row.tool, row.state])).toEqual([["hub_send", "returned"], ["hub_review", "error"], ["hub_task_done", "returned"]]);
+});
+
+test("a row write that stalls holds no queue: later calls only mark the list, and one write carries all of them", async () => {
+  elements();
+  const host = await fake({ activityRows: "on" }); await host.dispatch("session.start", {});
+  let release!: () => void;
+  host.holdNextSet(new Promise<void>(resolve => { release = resolve; }));
+  for (let n = 0; n < 20; n++) await host.call("hub_send", 1300 + n, () => ({ result: "ok", text: "ok", ref: "r" }));
+  expect(host.activitySets()).toBe(1);
+  release(); await host.settle(); await host.settle();
+  expect(host.activitySets()).toBe(2);
+  expect(host.activity().rows.map((row: any) => row.state)).toEqual(["returned"]);
+  expect(host.activity().rows[0].folded).toBe(19);
 });

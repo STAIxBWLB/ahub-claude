@@ -4,7 +4,7 @@
 // comments and string contents cannot hide or fake a form. JSX is followed far enough to tell tags, child text and
 // {expressions} apart: child text is one opaque token (quotes, slashes and comment marks in it are text), while
 // attributes and {expressions} are lexed as code. Not a parser: it reads tokens, not meaning.
-export type Token = { text: string; line: number; string?: string; escaped?: true; unterminated?: true };
+export type Token = { text: string; line: number; string?: string; escaped?: true; unterminated?: true; regex?: string };
 
 const REGEX_AFTER = new Set(["return", "typeof", "case", "do", "else", "in", "of", "new", "delete", "void", "throw", "yield", "await"]);
 const PUNCT = ["...", "?.", "=>", "===", "!==", "==", "!=", "<=", ">=", "&&", "||", "??", "++", "--", "+=", "-=", "**"];
@@ -85,7 +85,7 @@ export function lex(input: string): Token[] {
         let j = i + 1, inClass = false;
         while (j < source.length && source[j] !== "\n" && (inClass || source[j] !== "/")) { if (source[j] === "\\") j++; else if (source[j] === "[") inClass = true; else if (source[j] === "]") inClass = false; j++; }
         j++; while (/[a-z]/.test(source[j] ?? "")) j++;
-        push("/R/", line); i = j; continue;
+        push("/R/", line); out.at(-1)!.regex = source.slice(i + 1, j); i = j; continue;
       }
     }
     // A numeric literal is one token, including 1., .5, 1e-3, 0x1f and 10n, so a slash after it divides.

@@ -238,7 +238,9 @@ function createController($: EngineInterface, selected: { root: string; placemen
       const started = Date.now();
       const result = await $.process.run([call.executable, ...call.argv], { cwd: call.cwd, timeoutMs: LIMITS.timeoutMs }).catch((error: unknown) => {
         if (Date.now() - started >= LIMITS.timeoutMs) throw new CompanionError("timeout");
-        if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") throw new CompanionError(settings.ahubPath ? "missing_path" : "missing_cli");
+        // The fake host sets code; Claude Code 2.1.337 rejects with a HooksError whose message alone says "failed to start: ENOENT" (#30).
+        const notFound = typeof error === "object" && error !== null && (("code" in error && error.code === "ENOENT") || ("message" in error && typeof error.message === "string" && error.message.includes("failed to start: ENOENT")));
+        if (notFound) throw new CompanionError(settings.ahubPath ? "missing_path" : "missing_cli");
         throw new CompanionError("unknown");
       });
       if (result.isStdoutTruncated || result.isStderrTruncated) throw new CompanionError("oversized");

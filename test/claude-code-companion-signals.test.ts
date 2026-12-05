@@ -273,6 +273,23 @@ test("doctor points a missing configured executable back to ahubPath", async () 
   expect(text).not.toContain(enabled.ahubPath);
 });
 
+// The rejection Claude Code 2.1.337 gives for a missing executable: no code, the cause only in the message (#30).
+const hostError = (message: string) => Object.assign(new Error(message), { name: "HooksError" });
+test("the host's own missing-executable rejection reads as missing_path or missing_cli; another one stays unknown", async () => {
+  const configured = fixture(enabled);
+  configured.failProcess(hostError(`agent-hub-companion: $.process.run(${enabled.ahubPath}) failed to start: ENOENT: no such file or directory, posix_spawn '${enabled.ahubPath}'`));
+  expect((await configured.invoke("command.run", { args: "doctor", origin: { kind: "composer" } })).text).toContain("Executable setting: The ahubPath setting points to no executable.");
+  expect(configured.reading()?.state).toBe("missing_path");
+  const onPath = fixture({});
+  onPath.failProcess(hostError('agent-hub-companion: $.process.run(ahub) failed to start: ENOENT: Executable not found in $PATH: "ahub"'));
+  expect((await onPath.invoke("command.run", { args: "doctor", origin: { kind: "composer" } })).text).toContain("ahub executable: not found. Fix:");
+  expect(onPath.reading()?.state).toBe("missing_cli");
+  const other = fixture({});
+  other.failProcess(hostError("agent-hub-companion: $.process.run(ahub) failed to start: EACCES: permission denied"));
+  await other.invoke("command.run", { args: "doctor", origin: { kind: "composer" } });
+  expect(other.reading()?.state).toBe("unknown");
+});
+
 test("the band never writes state; a status line it retires is recorded by the next event", async () => {
   const host = fixture({ statusLine: "summary" });
   await host.invoke("session.start"); await host.settle();

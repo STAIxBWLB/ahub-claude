@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `/hub doctor` links to the published support matrix so users can find native qualification records newer than their pinned install (#34).
+
 ## 0.2.0
 
 New in 0.2.0: the terminal is natively qualified on Claude Code 2.1.337 (`receipts/terminal.md`); the pane groups peers by what needs you and takes `r` and `h` keys; `/hub doctor` and `/hub help`; opt-in status line, attention notifications and hub call rows; context occupancy per peer; host types re-pinned to Claude Code 2.1.337 and the CLI contract re-copied from ahub 0.52.0.

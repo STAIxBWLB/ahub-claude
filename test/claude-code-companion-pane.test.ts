@@ -104,7 +104,7 @@ describe("R3 /hub doctor and /hub help", () => {
   test("a missing executable, Claude Code versions and a not-placed pane", () => {
     expect(doctorLines({ state: "missing_cli" }, {})).toContain(`ahub executable: not found. Fix: ${FIXES.missing_cli}`);
     const reading = projectReading(raw({}), binding, 1);
-    expect(doctorLines(reading, { claudeCode: DECLARED_CLAUDE_CODE })).toContain(`Claude Code ${DECLARED_CLAUDE_CODE} (declared types ${DECLARED_CLAUDE_CODE}; native qualification per surface: support-matrix.json).`);
+    expect(doctorLines(reading, { claudeCode: DECLARED_CLAUDE_CODE })).toContain(`Claude Code ${DECLARED_CLAUDE_CODE} (declared types ${DECLARED_CLAUDE_CODE}; native qualification per surface: https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json).`);
     expect(doctorLines(reading, { claudeCode: "2.1.300" }).some(line => line.startsWith("Claude Code 2.1.300: older than the declared types"))).toBe(true);
     expect(doctorLines(reading, { claudeCode: "2.1.300" }).find(line => line.startsWith("Claude Code 2.1.300"))).toContain("Fix: claude update in a terminal.");
     expect(doctorLines(reading, { claudeCode: "bad\nversion" })).toContain("Claude Code: version unknown. Check: claude --version in a terminal.");

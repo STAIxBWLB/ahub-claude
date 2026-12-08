@@ -41,7 +41,7 @@ export function doctorLines(r: Reading, facts: HostFacts): string[] {
   const cc = facts.claudeCode && SEMVER.test(facts.claudeCode) ? facts.claudeCode : undefined;
   out.push(!cc ? "Claude Code: version unknown. Check: claude --version in a terminal."
     : older(cc, DECLARED_CLAUDE_CODE) ? `Claude Code ${cc}: older than the declared types (${DECLARED_CLAUDE_CODE}); some views may not draw. Fix: claude update in a terminal.`
-    : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; native qualification per surface: support-matrix.json).`);
+    : `Claude Code ${cc} (declared types ${DECLARED_CLAUDE_CODE}; native qualification per surface: https://github.com/STAIxBWLB/ahub-claude/blob/main/support-matrix.json).`);
   out.push(facts.paneNote ? `Pane: not shown: ${facts.paneNote}. Fix: ${paneFix(facts.paneNote)}` : "Pane: no placement problem reported.");
   if (facts.settings) out.push(`Settings: ${facts.settings.join(", ")}.`);
   return out;

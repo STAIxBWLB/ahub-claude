@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `receipts/terminal.md` also PASSED on Claude Code 2.1.336 and 2.1.335 at the 0.2.1 head, installed from this repository's marketplace entry, so `nativeSupportedVersions` lists 2.1.335, 2.1.336 and 2.1.337 and the marketplace install is qualified; the minimum stays unknown (#37).
+- `receipts/vscode.md` FAILED on Claude Code 2.1.337: the status line keeps a stale reading and the pane hotkeys were not observed; the other legs worked. VS Code stays unsupported (#37).
+- `receipts/desktop.md` records a desktop attempt that never reached a session; desktop and mobile stay not run (#37).
+
 ## 0.2.1
 
 New in 0.2.1: `/hub doctor` links to the published support matrix, and CI publishes GitHub release notes from the tagged changelog. The terminal stays natively qualified on Claude Code 2.1.337: its receipt was run again at the 0.2.1 candidate.

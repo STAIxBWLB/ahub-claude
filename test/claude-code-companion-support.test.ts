@@ -28,19 +28,36 @@ function surfaceErrors(row: any, text: string | undefined): string[] {
     if (row.status !== "PASSED" || !data || data.status !== "PASSED" || /NOT RUN|UNKNOWN|TODO|PLACEHOLDER/i.test(text ?? "")) result.push("native evidence incomplete");
     if (!version(row.qualifiedVersion) || data?.claudeCodeVersion !== row.qualifiedVersion) result.push("qualified version");
     if (typeof data?.sourceHead !== "string" || !/^[a-f0-9]{40}$/.test(data.sourceHead) || data.sourceHead.length !== 40 || data.sourceHead !== row.qualifiedSourceHead) result.push("native head");
-    if (typeof data?.observedAt !== "string" || !Number.isFinite(Date.parse(data.observedAt)) || typeof data?.platform !== "string" || !data.platform.trim()) result.push("observation identity");
-    if (!surfaceLegs(row.name).every(leg => data?.native?.[leg] === "PASSED")) result.push("native legs");
-    if (!Array.isArray(data?.evidenceRefs) || !data.evidenceRefs.length || !data.evidenceRefs.every((value: unknown) => typeof value === "string" && value.trim())) result.push("evidence references");
-    if (!["knownNotice", "refresh", "completeConsole"].every(key => Number.isSafeInteger(data?.actionCounts?.[key]) && data!.actionCounts[key] >= 0)) result.push("observed actions");
+    result.push(...observationErrors(row.name, data));
+    // Further Claude Code versions at the same head: each is its own complete observation (#37).
+    const extra = data?.additionalVersions ?? [], seen = [data?.claudeCodeVersion];
+    if (!Array.isArray(extra)) result.push("additional versions");
+    else for (const entry of extra) {
+      if (!object(entry) || !version(entry.claudeCodeVersion) || seen.includes(entry.claudeCodeVersion)) result.push("additional version identity");
+      seen.push(entry?.claudeCodeVersion); result.push(...observationErrors(row.name, entry));
+    }
   } else if (row.qualifiedSourceHead !== null) result.push("unqualified head claim");
   if (row.verdict !== "supported" && row.qualifiedVersion !== null) result.push("unqualified version claim");
   return result;
+}
+function observationErrors(surface: string, data: any): string[] {
+  const result: string[] = [];
+  if (typeof data?.observedAt !== "string" || !Number.isFinite(Date.parse(data.observedAt)) || typeof data?.platform !== "string" || !data.platform.trim()) result.push("observation identity");
+  if (!surfaceLegs(surface).every(leg => data?.native?.[leg] === "PASSED")) result.push("native legs");
+  if (!Array.isArray(data?.evidenceRefs) || !data.evidenceRefs.length || !data.evidenceRefs.every((value: unknown) => typeof value === "string" && value.trim())) result.push("evidence references");
+  if (!["knownNotice", "refresh", "completeConsole"].every(key => Number.isSafeInteger(data?.actionCounts?.[key]) && data!.actionCounts[key] >= 0)) result.push("observed actions");
+  return result;
+}
+/** Every Claude Code version a supported row's own receipt observed at the qualified head. */
+function receiptVersions(row: any, text: string | undefined): string[] {
+  const data = receipt(text);
+  return [row.qualifiedVersion, ...(Array.isArray(data?.additionalVersions) ? data!.additionalVersions.map((entry: any) => entry?.claudeCodeVersion) : [])];
 }
 function matrixErrors(data: any, texts: Map<string, string>): string[] {
   const errors: string[] = [], rows = data.surfaces ?? [];
   if (rows.length !== 4 || new Set(rows.map((row: any) => row.name)).size !== 4 || !names.every(name => rows.some((row: any) => row.name === name))) errors.push("four independent surfaces");
   for (const row of rows) errors.push(...surfaceErrors(row, texts.get(row.receipt)));
-  const supported = rows.filter((row: any) => row.verdict === "supported"), nativeVersions = [...new Set(supported.map((row: any) => row.qualifiedVersion))].sort();
+  const supported = rows.filter((row: any) => row.verdict === "supported"), nativeVersions = [...new Set(supported.flatMap((row: any) => receiptVersions(row, texts.get(row.receipt))))].sort();
   if (JSON.stringify([...(data.nativeSupportedVersions ?? [])].sort()) !== JSON.stringify(nativeVersions)) errors.push("native versions require own receipts");
   if (data.minimumSupportedVersion !== null) {
     const proof = data.minimumVersionEvidence, row = rows.find((row: any) => row.name === proof?.surface), evidence = receipt(texts.get(row?.receipt));
@@ -57,13 +74,14 @@ function completedFixture(surface: string) {
 
 test("committed matrix: only the terminal is qualified, by its own receipt, and the minimum stays unknown", () => {
   expect(matrixErrors(matrix, actual)).toEqual([]);
-  expect(matrix.distribution.mode).toBe("manual_session_only"); expect(matrix.distribution.marketplaceCompanionEntry).toBe(true); expect(matrix.distribution.marketplaceInstallQualified).toBe(false); expect(matrix.distribution.profileInstallationQualified).toBe(false);
-  expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual(["2.1.337"]);
-  // The #4 R5 terminal receipt qualifies the terminal alone; every other surface stays unqualified with a NOT RUN receipt.
+  expect(matrix.distribution.mode).toBe("manual_session_only"); expect(matrix.distribution.marketplaceCompanionEntry).toBe(true); expect(matrix.distribution.marketplaceInstallQualified).toBe(true); expect(matrix.distribution.profileInstallationQualified).toBe(false);
+  expect(matrix.minimumSupportedVersion).toBeNull(); expect(matrix.nativeSupportedVersions).toEqual(["2.1.335", "2.1.336", "2.1.337"]);
+  // The terminal receipt qualifies the terminal alone (#4 R5, three versions since #37); VS Code ran and failed a leg (#37); desktop and mobile are not run.
+  const statuses: Record<string, string> = { terminal: "PASSED", vscode: "FAILED", desktop: "NOT RUN", mobile: "NOT RUN" };
   for (const row of matrix.surfaces) {
-    const qualified = row.name === "terminal";
-    expect(row.verdict === "supported").toBe(qualified);
-    expect(receipt(actual.get(row.receipt))?.status).toBe(qualified ? "PASSED" : "NOT RUN");
+    expect(row.verdict === "supported").toBe(row.name === "terminal");
+    expect(row.status).toBe(statuses[row.name]!);
+    expect(receipt(actual.get(row.receipt))?.status).toBe(statuses[row.name]!);
   }
   // Each receipt lists every leg a promotion needs, so none can be skipped by omission (#4 R5).
   for (const row of matrix.surfaces) expect(Object.keys(receipt(actual.get(row.receipt))?.native ?? {}).sort()).toEqual([...surfaceLegs(row.name)].sort());
@@ -90,6 +108,22 @@ test("surface/version/head/native-leg/action identity must all qualify independe
     const value = receipt(completedFixture("terminal"))!; change(value);
     expect(surfaceErrors(row, `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``).length).toBeGreaterThan(0);
   }
+});
+
+test("an additional version qualifies only with its own complete observation, and the matrix lists exactly the observed versions", () => {
+  const row = { name: "terminal", status: "PASSED", verdict: "supported", qualifiedSourceHead: "a".repeat(40), qualifiedVersion: "9.9.9", receipt: "receipts/terminal.md" };
+  const base = receipt(completedFixture("terminal"))!, extra = () => ({ ...structuredClone(base), claudeCodeVersion: "9.9.8" });
+  const text = (value: any) => `\`\`\`json\n${JSON.stringify(value)}\n\`\`\``;
+  expect(surfaceErrors(row, text({ ...base, additionalVersions: [extra()] }))).toEqual([]);
+  for (const change of [
+    (entry: any) => { entry.native.statusLine = "FAILED"; }, (entry: any) => { entry.evidenceRefs = []; }, (entry: any) => { entry.observedAt = null; },
+    (entry: any) => { entry.actionCounts.refresh = null; }, (entry: any) => { entry.claudeCodeVersion = "9.9.9"; }, (entry: any) => { entry.claudeCodeVersion = "latest"; },
+  ]) { const entry = extra(); change(entry); expect(surfaceErrors(row, text({ ...base, additionalVersions: [entry] })).length).toBeGreaterThan(0); }
+  const copy = structuredClone(matrix), terminal = copy.surfaces.find((value: any) => value.name === "terminal");
+  Object.assign(terminal, row); const texts = new Map(actual).set(row.receipt, text({ ...base, additionalVersions: [extra()] }));
+  copy.nativeSupportedVersions = ["9.9.8", "9.9.9"]; expect(matrixErrors(copy, texts)).toEqual([]);
+  copy.nativeSupportedVersions = ["9.9.7", "9.9.8", "9.9.9"]; expect(matrixErrors(copy, texts)).toContain("native versions require own receipts");
+  copy.nativeSupportedVersions = ["9.9.9"]; expect(matrixErrors(copy, texts)).toContain("native versions require own receipts");
 });
 
 test("declared/static version and one tested native version do not establish a minimum boundary", () => {

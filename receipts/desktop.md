@@ -1,6 +1,6 @@
 # Claude Code desktop native receipt
 
-Status: **NOT RUN**. This is an uncompleted person-run receipt, not support evidence. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
+Status: **NOT RUN**. An attempt on 2026-12-09/10 KST (Claude desktop 18.57950.1, macOS 27.2.1 arm64, source head `453ddae6081606a3422f82db3e31f14c7fdcad77`, #37) never reached a session: the isolated instance (own HOME, CLAUDE_CONFIG_DIR and user-data folder, mock keychain) started next to the person's own running desktop app, wrote its data folder and logged its start, then showed no window for about three hours, also after the person denied the keychain prompt it raised. It was stopped by its own pid (it ignored a terminate signal and was killed). No sign-in, session or plugin load happened, so no leg ran. Next attempt: with the person's own desktop app quit, or under a separate macOS user. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
 
 ```json
 {
@@ -39,7 +39,7 @@ Status: **NOT RUN**. This is an uncompleted person-run receipt, not support evid
 # Qualification scope
 
 - Record the exact surface, platform, Claude Code version, source head, date and observed evidence independently for this leg.
-- Use an isolated HOME and CLAUDE_CONFIG_DIR with a scratch hub. No mod was installed/enabled/loaded or removed by the C3 implementation task, no account was copied and no native/model turn was run.
+- Use an isolated HOME and CLAUDE_CONFIG_DIR with a scratch hub; copy no account.
 - Check canonical-root/pinned-daemon-projectId refusal, status-only bounds, genuine composer versus non-composer behavior, model-input preservation and clear/exit behavior. Registry existence/uniqueness is not verified by this mod.
 - Observe the pane and original/compact/verbose rows; where AbovePrompt is declared, raise and clear a genuine needs_review hold. Record native paint and actual behavior rather than a fixture result.
 - Record disable/remove and standalone channel/peers/hub independence separately. No channel-row qualification is claimed.

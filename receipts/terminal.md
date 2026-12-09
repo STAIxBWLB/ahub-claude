@@ -1,6 +1,6 @@
 # Claude Code terminal native receipt
 
-Status: **PASSED** for Claude Code 2.1.337 at source head `453ddae6081606a3422f82db3e31f14c7fdcad77`, observed 2026-12-09 KST. Claude drove the session through tmux in an isolated HOME and CLAUDE_CONFIG_DIR against a scratch hub (ahub 0.57.0); the person signed in on 2026-12-09 and decided this split on 2026-12-06 (#4 R5). The 0.2.0 run at `97fbac529a1e5487ca30eb79ade32ea757e5c645` (2026-12-06, ahub 0.53.0) is in this file's history. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
+Status: **PASSED** for Claude Code 2.1.337, 2.1.336 and 2.1.335 at source head `453ddae6081606a3422f82db3e31f14c7fdcad77`, observed 2026-12-09 KST. Claude drove the session through tmux in an isolated HOME and CLAUDE_CONFIG_DIR against a scratch hub (ahub 0.57.0); the person signed in on 2026-12-09 and decided this split on 2026-12-06 (#4 R5). The same legs on 2.1.336 and 2.1.335 were observed on 2026-12-10 KST (finished 08:22 and 08:07) under `additionalVersions`, with the companion installed from this repository's marketplace entry (#37). The 0.2.0 run at `97fbac529a1e5487ca30eb79ade32ea757e5c645` (2026-12-06, ahub 0.53.0) is in this file's history. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
 
 ```json
 {
@@ -47,6 +47,74 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `453ddae6081606a3422f8
     "26-28 binding pin: a session bound at start was refused (doctor names the binding fix, status line retired) when the status output carried another projectId, still refused after /clear, and matched again when the id returned. The hub derives its id from the folder and rewrites it on start, so the drift came from an ahubPath wrapper that rewrites projectId in the real hub's status output; the companion and host were real",
     "29, 30 clear and exit: /clear retires the status line with no read and the next read (/hub refresh) shows it again; after /exit no read and no ahub process remain",
     "Captures are kept by the person outside the repository: they contain local paths"
+  ],
+  "additionalVersions": [
+    {
+      "claudeCodeVersion": "2.1.336",
+      "observedAt": "2026-12-09T23:22:00Z",
+      "platform": "macOS 27.2.1 arm64, tmux 3.8 at 200x50",
+      "native": {
+        "pane": "PASSED",
+        "attentionBand": "PASSED",
+        "composerOrigin": "PASSED",
+        "modelInputsOnOff": "PASSED",
+        "disableRemove": "PASSED",
+        "standaloneHub": "PASSED",
+        "statusReadBounds": "PASSED",
+        "hotkeys": "PASSED",
+        "doctor": "PASSED",
+        "statusLine": "PASSED",
+        "notifications": "PASSED",
+        "activityRows": "PASSED"
+      },
+      "actionCounts": {
+        "knownNotice": 0,
+        "refresh": 1,
+        "completeConsole": 2
+      },
+      "evidenceRefs": [
+        "00 install: the companion came from this repository's marketplace entry (GitHub source, pinned to the head); the installed copy equals git archive of the head, file for file; after legs 23 and 24 uninstalled it, it was reinstalled from the same entry at the same commit",
+        "Every leg of the 2.1.337 observation above was repeated with the same steps and numbering, with the same results, except as follows",
+        "05 doctor: the healthy report adds 'Claude Code 2.1.336: older than the declared types (2.1.337); some views may not draw. Fix: claude update in a terminal.' in place of the support-matrix line; every view drew, and the other doctor outcomes are as on 2.1.337",
+        "11 statusLine: the line older than 60 s retired on a resize redraw with no read; a typed key alone does not redraw it (2.1.337 also used a resize redraw)",
+        "25 modelInputsOnOff: run at the 120 s scratch settle window with peer B settling its own probe; first-request blocks, channel text and hub_inbox result equal on and off, no companion text in either; 19-22 /context categories equal on and off",
+        "32 console: /hub console prints the console command with no read",
+        "Captures are kept by the person outside the repository: they contain local paths"
+      ]
+    },
+    {
+      "claudeCodeVersion": "2.1.335",
+      "observedAt": "2026-12-09T23:07:00Z",
+      "platform": "macOS 27.2.1 arm64, tmux 3.8 at 200x50",
+      "native": {
+        "pane": "PASSED",
+        "attentionBand": "PASSED",
+        "composerOrigin": "PASSED",
+        "modelInputsOnOff": "PASSED",
+        "disableRemove": "PASSED",
+        "standaloneHub": "PASSED",
+        "statusReadBounds": "PASSED",
+        "hotkeys": "PASSED",
+        "doctor": "PASSED",
+        "statusLine": "PASSED",
+        "notifications": "PASSED",
+        "activityRows": "PASSED"
+      },
+      "actionCounts": {
+        "knownNotice": 0,
+        "refresh": 1,
+        "completeConsole": 2
+      },
+      "evidenceRefs": [
+        "00 install: the companion came from this repository's marketplace entry (GitHub source, pinned to the head); the installed copy equals git archive of the head, file for file; after legs 23 and 24 uninstalled it, it was reinstalled from the same entry at the same commit",
+        "Every leg of the 2.1.337 observation above was repeated with the same steps and numbering, with the same results, except as follows",
+        "05 doctor: the healthy report adds 'Claude Code 2.1.335: older than the declared types (2.1.337); some views may not draw. Fix: claude update in a terminal.' in place of the support-matrix line; every view drew, and the other doctor outcomes are as on 2.1.337",
+        "11 statusLine: the line older than 60 s retired on a resize redraw with no read; a typed key alone does not redraw it (2.1.337 also used a resize redraw)",
+        "25 modelInputsOnOff: run at the 120 s scratch settle window with peer B settling its own probe; first-request blocks, channel text and hub_inbox result equal on and off, no companion text in either; 19-22 /context categories equal on and off",
+        "32 console: /hub console prints the console command with no read",
+        "Captures are kept by the person outside the repository: they contain local paths"
+      ]
+    }
   ]
 }
 ```
@@ -66,4 +134,4 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `453ddae6081606a3422f8
 - Count actions with C0's rule. Known-subset notice, explicit refresh and complete console follow-up are different endpoints; keep actual counts null until observed.
 - A working tested version does not by itself prove a minimum. Record an explicit native version boundary before making that separate claim.
 
-Observed natively on this surface: every leg above, at the qualified head. Not covered by this receipt: compact rows (not drawn by this terminal), doctor's old-hub and not-placed outcomes, notification cancel and display (fixtures), a minimum version, and installs other than the pinned url source.
+Observed natively on this surface: every leg above, at the qualified head. Not covered by this receipt: compact rows (not drawn by this terminal), doctor's old-hub and not-placed outcomes, notification cancel and display (fixtures), a minimum version (2.1.335 is the oldest version observed, not a boundary), and installs other than the pinned url source and this repository's marketplace entry.

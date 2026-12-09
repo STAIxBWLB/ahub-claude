@@ -11,7 +11,7 @@
         "url": "https://github.com/STAIxBWLB/ahub-claude.git",
         "sha": "453ddae6081606a3422f82db3e31f14c7fdcad77"
       },
-      "description": "Optional read-only agent-hub pane for Claude Code. Pinned to the commit natively qualified on the Claude Code 2.1.337 terminal; other surfaces are not qualified.",
+      "description": "Optional read-only agent-hub pane for Claude Code. Pinned to the commit natively qualified on the Claude Code terminal on 2.1.335, 2.1.336 and 2.1.337; other surfaces are not qualified.",
       "category": "development"
     }
   ]

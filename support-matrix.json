@@ -4,6 +4,8 @@
   "declaredVersion": "2.1.337",
   "minimumSupportedVersion": null,
   "nativeSupportedVersions": [
+    "2.1.335",
+    "2.1.336",
     "2.1.337"
   ],
   "surfaces": [
@@ -13,7 +15,7 @@
       "receipt": "receipts/terminal.md",
       "verdict": "supported",
       "qualifiedVersion": "2.1.337",
-      "reason": "Native receipt receipts/terminal.md: every terminal leg PASSED on Claude Code 2.1.337 at the qualified head. Compact hub rows are not drawn there (the terminal collapses MCP calls) and are not part of this verdict.",
+      "reason": "Native receipt receipts/terminal.md: every terminal leg PASSED on Claude Code 2.1.337, 2.1.336 and 2.1.335 (additionalVersions) at the qualified head; 2.1.335 is the oldest observed, not a minimum. Compact hub rows are not drawn there (the terminal collapses MCP calls) and are not part of this verdict.",
       "features": {
         "pane": "qualified",
         "attentionBand": "qualified",
@@ -27,7 +29,7 @@
       "receipt": "receipts/desktop.md",
       "verdict": "fixture_only",
       "qualifiedVersion": null,
-      "reason": "Declared/source fixtures only; native pane, band, origins, rows and disable workflow have not been observed.",
+      "reason": "Not run: an isolated attempt at 453ddae (#37) never drew a window beside the person's own running desktop app, so no session started. Declared/source fixtures only.",
       "features": {
         "pane": "unqualified",
         "attentionBand": "declared-only",
@@ -37,15 +39,15 @@
     },
     {
       "name": "vscode",
-      "status": "NOT RUN",
+      "status": "FAILED",
       "receipt": "receipts/vscode.md",
       "verdict": "unsupported",
       "qualifiedVersion": null,
-      "reason": "The full attention-band journey is unsupported here: AbovePrompt is not declared on this surface. Pane/tool rows have no qualified native receipt; this neither proves them working nor proves them impossible.",
+      "reason": "Native receipt receipts/vscode.md FAILED on Claude Code 2.1.337 at 453ddae: the status line is not retired on a stale reading, the pane hotkeys could not be observed (the pane takes no keyboard focus), and AbovePrompt is not declared here, so the full attention-band journey is unsupported. Pane, compact rows, origins, model inputs, disable/remove and notifications were observed working; that does not qualify the surface.",
       "features": {
-        "pane": "unqualified",
+        "pane": "observed",
         "attentionBand": "not-declared",
-        "compactRows": "unqualified"
+        "compactRows": "observed"
       },
       "qualifiedSourceHead": null
     },
@@ -88,7 +90,7 @@
   ],
   "evidence": {
     "source": "test/claude-code-companion-status.test.ts with fake host and C0 fake CLI",
-    "native": "terminal PASSED (receipts/terminal.md); desktop, VS Code and mobile not run",
+    "native": "terminal PASSED on 2.1.337, 2.1.336 and 2.1.335 (receipts/terminal.md); VS Code FAILED on 2.1.337 (receipts/vscode.md); desktop attempted, not run; mobile not run",
     "hostedCI": "PR-specific; never inferred from fixtures",
     "staticValidation": "Claude Code2.1.319 plugin validate --json on isolated allowlisted copy: exit0, no manifest/hook errors; author/icon warnings; no plugin load/model/native UI",
     "sourceCliMeasurement": {
@@ -149,7 +151,7 @@
   "distribution": {
     "mode": "manual_session_only",
     "marketplaceCompanionEntry": true,
-    "marketplaceInstallQualified": false,
+    "marketplaceInstallQualified": true,
     "profileInstallationQualified": false,
     "channelPluginEntry": "not part of this repository; agent-hub ships its own channel plugin"
   }

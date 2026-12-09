@@ -1,6 +1,6 @@
 # ahub-claude
 
-The optional agent-hub companion for Claude Code (plugin `agent-hub-companion`): a read-only hub pane, attention band and `/hub console` command. Brought up from STAIxBWLB/agent-hub `integrations/claude-code/` by agent-hub#1387 (T3); earlier history stays there. Support is **fixture_only** and all four native receipts are **NOT RUN**.
+The optional agent-hub companion for Claude Code (plugin `agent-hub-companion`): a read-only hub pane, attention band and `/hub console` command. Brought up from STAIxBWLB/agent-hub `integrations/claude-code/` by agent-hub#1387 (T3); earlier history stays there. Native support per surface and version is in `support-matrix.json`.
 
 ## Commands
 

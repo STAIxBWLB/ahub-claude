@@ -1,16 +1,16 @@
 # Claude Code terminal native receipt
 
-Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30eb79ade32ea757e5c645`, observed 2026-12-06 KST. Claude drove the session through tmux in an isolated HOME and CLAUDE_CONFIG_DIR against a scratch hub (ahub 0.53.0); the person signed in and decided this split on 2026-12-06 (#4 R5). Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
+Status: **PASSED** for Claude Code 2.1.337 at source head `453ddae6081606a3422f82db3e31f14c7fdcad77`, observed 2026-12-09 KST. Claude drove the session through tmux in an isolated HOME and CLAUDE_CONFIG_DIR against a scratch hub (ahub 0.57.0); the person signed in on 2026-12-09 and decided this split on 2026-12-06 (#4 R5). The 0.2.0 run at `97fbac529a1e5487ca30eb79ade32ea757e5c645` (2026-12-06, ahub 0.53.0) is in this file's history. Source/static CLI facts belong to the support matrix or [C0 receipt](c0-cli.md).
 
 ```json
 {
   "schema": 1,
   "surface": "terminal",
   "status": "PASSED",
-  "observedAt": "2026-12-05T16:51:00Z",
+  "observedAt": "2026-12-09T07:00:00Z",
   "platform": "macOS 27.2.1 arm64, tmux 3.8 at 200x50",
   "claudeCodeVersion": "2.1.337",
-  "sourceHead": "97fbac529a1e5487ca30eb79ade32ea757e5c645",
+  "sourceHead": "453ddae6081606a3422f82db3e31f14c7fdcad77",
   "native": {
     "pane": "PASSED",
     "attentionBand": "PASSED",
@@ -32,17 +32,17 @@ Status: **PASSED** for Claude Code 2.1.337 at source head `97fbac529a1e5487ca30e
   },
   "minimumVersionEvidence": null,
   "evidenceRefs": [
-    "00 install: scratch catalog url source pinned to the head; installed copy equals git archive of the head (only the host's .in_use marker differs)",
+    "00 install: scratch catalog url source pinned to the head; installed copy equals git archive of the head (only the host's .in_use marker differs), again after the reinstall for leg 25",
     "01, 13, 15 attentionBand: a real needs_review hold raised the band at start; settled by peer B (14), the band cleared on the next read",
-    "02 pane: /hub opens the pane with one read",
+    "02, 31 pane: /hub opens the pane with one read; an asked pane is placed at 70 columns",
     "03, 04 hotkeys: ctrl+x tab focuses the pane; r one read, h zero reads, help lines carry no path",
     "06 composerOrigin: the model's Skill(hub) is refused by the host (runs only when you type it); composer /hub reads once",
     "06-reads.log statusReadBounds: idle 20 s 0, start 1, /hub 1, r 1, h 0, doctor 1, end of turn 1; every argv is --project <root> status --json with cwd = root",
-    "05, 07, 08, 09, 10 doctor: healthy; missing ahubPath target; ahub not on PATH; hub stopped; binding refused from a subfolder, each named with its fix, one read each",
+    "05, 07, 08, 09, 10 doctor: healthy, with the published support matrix URL; missing ahubPath target; ahub not on PATH; hub stopped; binding refused from a subfolder, each named with its fix, one read each",
     "01, 09, 10, 11, 17 statusLine: shown beside a user statusLine command; retired on an unreadable hub, a refused binding and a reading older than 60 s (on redraw, no read); off shows none",
-    "12, 17 notifications: one plugin_notification per session for a real hold, none on two unchanged refreshes; off sends none with a hold present",
+    "12, 17 notifications: one plugin_notification for a real hold at session start, none on two unchanged refreshes; off sends none with a hold present",
     "16, 18 activityRows: on lists hub_inbox and hub_delivery_resolve with state and duration only; off lists none after a hub call",
-    "25 modelInputsOnOff: peer B received the same channel probe and called hub_inbox with the companion enabled and disabled; the API request blocks the transcript records (system reminders and context of the first request, the delivered channel text, the hub_inbox tool result) are equal after normalizing ids, timestamps, revisions and ages, with no companion text in either; one-character negative controls are caught. 19-22: /context categories equal on and off (one enabled run listed one extra remote connector tool; the companion registers no tool and no prompt hook)",
+    "25 modelInputsOnOff: peer B received the same channel probe and called hub_inbox with the companion enabled and disabled; the API request blocks the transcript records (system reminders and context of the first request, the delivered channel text, the hub_inbox tool result) are equal after normalizing ids, timestamps, revisions and ages, with no companion text in either; one-character negative controls are caught. Both runs used a 120 s scratch settle window: at the 3 s window the other legs use, the hub listed the probe as held in one run and as accepted in the other (hub timing; that attempt is kept beside the evidence). 19-22: /context categories equal on and off (one enabled run listed one extra remote connector tool, the other enabled run did not; the companion registers no tool and no prompt hook)",
     "23, 24 disableRemove and standaloneHub: disabled and uninstalled, session A shows no companion surface and makes no read; peer B receives and answers a hub channel message",
     "26-28 binding pin: a session bound at start was refused (doctor names the binding fix, status line retired) when the status output carried another projectId, still refused after /clear, and matched again when the id returned. The hub derives its id from the folder and rewrites it on start, so the drift came from an ahubPath wrapper that rewrites projectId in the real hub's status output; the companion and host were real",
     "29, 30 clear and exit: /clear retires the status line with no read and the next read (/hub refresh) shows it again; after /exit no read and no ahub process remain",

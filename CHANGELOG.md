@@ -4,7 +4,9 @@
 
 ## 0.2.1
 
-New in 0.2.1: `/hub doctor` links to the published support matrix, and CI publishes GitHub release notes from the tagged changelog.
+New in 0.2.1: `/hub doctor` links to the published support matrix, and CI publishes GitHub release notes from the tagged changelog. The terminal stays natively qualified on Claude Code 2.1.337: its receipt was run again at the 0.2.1 candidate.
+
+- `receipts/terminal.md` PASSED on Claude Code 2.1.337 at the 0.2.1 candidate head (scratch hub on ahub 0.57.0), and the marketplace entry pins that commit.
 
 - CI publishes the GitHub release page from the tagged version's changelog after the tag checks pass (#38).
 

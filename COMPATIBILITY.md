@@ -6,6 +6,7 @@ What each plugin version was written and checked against. A declared or checked 
 
 - **Claude Code, declared types:** 2.1.337 (`host-contract-v1.json` `r0`).
 - **Claude Code, CI static validation:** 2.1.337 (`CLAUDE_CODE_VERSION` in `.github/workflows/ci.yml`).
+- **Claude Code, natively qualified:** terminal on 2.1.337 (`receipts/terminal.md`); desktop, VS Code and mobile not run.
 - **Claude Code, minimum supported:** UNKNOWN until a native receipt with boundary evidence.
 - **ahub CLI contract:** `companion-cli-v1`, copied from ahub 0.52.0 (`contract/SOURCE.md`).
 - **ahub range:** 0.37.0 or later, the contract's `since`. An older hub reads as `unavailable_version`. Fields added after 0.37.0 are optional: an older hub that lacks them reads as before.

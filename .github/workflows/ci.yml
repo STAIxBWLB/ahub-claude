@@ -48,3 +48,30 @@ jobs:
             echo "Tag $GITHUB_REF_NAME does not match .claude-plugin/plugin.json version $version." >&2
             exit 1
           fi
+
+  release:
+    needs: check
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v h="## ${GITHUB_REF_NAME#v}" '/^## /{p=($0==h);next} p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
+            echo "The tagged commit's CHANGELOG.md needs non-blank notes under the exact heading '## ${GITHUB_REF_NAME#v}'." >&2
+            echo "Add the heading and notes to the release commit, then re-tag the corrected commit with the person's consent (RELEASE.md step 4)." >&2
+            exit 1
+          fi
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            exit 0
+          fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/notes.md"

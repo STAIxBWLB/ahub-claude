@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.2.1
+
+New in 0.2.1: `/hub doctor` links to the published support matrix, and CI publishes GitHub release notes from the tagged changelog.
+
 - CI publishes the GitHub release page from the tagged version's changelog after the tag checks pass (#38).
 
 - `/hub doctor` links to the published support matrix so users can find native qualification records newer than their pinned install (#34).

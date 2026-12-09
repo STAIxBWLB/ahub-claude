@@ -67,7 +67,8 @@ jobs:
         run: |
           awk -v h="## ${GITHUB_REF_NAME#v}" '/^## /{p=($0==h);next} p' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then
-            echo "CHANGELOG.md has no release notes for $GITHUB_REF_NAME." >&2
+            echo "The tagged commit's CHANGELOG.md needs non-blank notes under the exact heading '## ${GITHUB_REF_NAME#v}'." >&2
+            echo "Add the heading and notes to the release commit, then re-tag the corrected commit with the person's consent (RELEASE.md step 4)." >&2
             exit 1
           fi
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
